@@ -19,7 +19,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.vibely.app"
+        applicationId = "com.vibelyChat.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

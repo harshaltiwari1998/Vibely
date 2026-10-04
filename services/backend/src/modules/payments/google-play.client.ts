@@ -40,7 +40,7 @@ export class GooglePlayClient {
   private token: { value: string; expiresAt: number } | null = null;
 
   constructor(config: ConfigService) {
-    this.packageName = config.get<string>("payments.googlePlay.packageName", "com.vibely.app");
+    this.packageName = config.get<string>("payments.googlePlay.packageName", "com.vibelyChat.app");
     this.account = parseServiceAccount(config.get<string>("payments.googlePlay.serviceAccountJson", ""));
   }
 
