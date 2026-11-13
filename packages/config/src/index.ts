@@ -15,7 +15,7 @@ export interface BrandConfig {
 }
 
 const DEFAULT_BRAND: BrandConfig = {
-  name: "Jholamet",
+  name: "Vibely",
   tagline: "Meet. Chat. Connect.",
   allowEnvOverride: true,
 };

@@ -76,7 +76,7 @@ fun LoginScreen(
             Text("💜", fontSize = 40.sp)
         }
         Spacer(modifier = Modifier.height(20.dp))
-        Text("Jholamet", fontSize = 40.sp, fontWeight = FontWeight.Black, color = Color.White)
+        Text("Vibely", fontSize = 40.sp, fontWeight = FontWeight.Black, color = Color.White)
         Spacer(modifier = Modifier.height(6.dp))
         Text("Meet. Chat. Connect.", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
         Spacer(modifier = Modifier.height(36.dp))

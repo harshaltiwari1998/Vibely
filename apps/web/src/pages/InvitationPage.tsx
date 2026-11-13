@@ -14,7 +14,7 @@ export function InvitationPage() {
   return (
     <section className="mx-auto -mt-5 max-w-3xl overflow-hidden bg-white pb-8">
       <div className="bg-gradient-to-b from-[#ff563b] via-[#ffac27] to-[#ffe17c] px-5 pb-28 pt-9 text-center text-white">
-        <p className="text-sm font-bold uppercase tracking-[0.15em]">Jholamet Live</p>
+        <p className="text-sm font-bold uppercase tracking-[0.15em]">Vibely Live</p>
         <h1 className="mt-2 text-4xl font-black">Invite Rewards</h1>
         <p className="mt-3 text-sm font-medium text-white/90">Invite friends. Share the rewards.</p>
       </div>

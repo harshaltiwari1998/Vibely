@@ -44,7 +44,7 @@ export function TaskCenterPage() {
   return (
     <section className="mx-auto -mt-5 max-w-3xl pb-4">
       <div className="bg-gradient-to-br from-[#6717e8] via-[#c116ff] to-[#f146d9] px-4 pb-9 pt-8 text-white">
-        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-white/75">Jholamet rewards</p>
+        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-white/75">Vibely rewards</p>
         <h1 className="mt-2 text-4xl font-black italic">TASK CENTER</h1>
         <p className="mt-2 max-w-md text-sm text-white/85">Complete simple daily activities and collect rewards.</p>
       </div>

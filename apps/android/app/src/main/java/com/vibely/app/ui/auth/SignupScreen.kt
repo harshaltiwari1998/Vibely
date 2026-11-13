@@ -87,7 +87,7 @@ fun SignupScreen(viewModel: AuthViewModel, onNavigateToLogin: () -> Unit) {
     ) {
         Text("Create account", fontSize = 30.sp, fontWeight = FontWeight.Black, color = Color.White)
         Spacer(modifier = Modifier.height(6.dp))
-        Text("Join Jholamet and start connecting", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+        Text("Join Vibely and start connecting", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
         Spacer(modifier = Modifier.height(24.dp))
 
         Column(
