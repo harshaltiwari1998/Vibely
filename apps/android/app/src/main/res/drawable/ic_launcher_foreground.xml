@@ -1,16 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Video camera with a heart; matches the Play Store icon. Kept inside the 66dp adaptive-icon safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#7C3AED"
-        android:pathData="M36,24 L54,84 L72,24" />
+    <!-- camera body -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,38 L66,38 L66,70 L54,70 Z" />
+        android:pathData="M35,35.5h20a9,9 0,0 1,9 9v19a9,9 0,0 1,-9 9h-20a9,9 0,0 1,-9 -9v-19a9,9 0,0 1,9 -9z" />
+    <!-- lens -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M66,47 L82,59 L66,71 Z" />
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:pathData="M69,54L79.5,43.5L79.5,64.5Z" />
+    <!-- heart -->
+    <group
+        android:scaleX="1.1"
+        android:scaleY="1.1"
+        android:translateX="31.8"
+        android:translateY="40.6">
+        <path
+            android:fillColor="#FF1470"
+            android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z" />
+    </group>
 </vector>
