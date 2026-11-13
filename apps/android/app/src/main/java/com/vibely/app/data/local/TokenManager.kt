@@ -34,7 +34,19 @@ class TokenManager(context: Context) {
         _username.value = username
     }
 
+    /** Stores a rotated token pair from /auth/refresh; the user stays the same. */
+    fun updateTokens(accessToken: String, refreshToken: String) {
+        prefs.edit {
+            putString("access_token", accessToken)
+            putString("refresh_token", refreshToken)
+        }
+        _accessToken.value = accessToken
+        _refreshToken.value = refreshToken
+    }
+
     fun getAccessToken(): String? = prefs.getString("access_token", null)
+
+    fun getRefreshToken(): String? = prefs.getString("refresh_token", null)
 
     fun getUserId(): String? = prefs.getString("user_id", null)
 

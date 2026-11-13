@@ -52,7 +52,6 @@ fun LiveFeedScreen(
     onOpenPartyRoom: (String) -> Unit,
 ) {
     var section by remember { mutableStateOf(LiveSection.LIVE) }
-    var selectedFilter by remember { mutableStateOf(0) }
     val context = LocalContext.current
     val state by viewModel.rooms.collectAsState()
 
@@ -71,12 +70,6 @@ fun LiveFeedScreen(
         } else if (section == LiveSection.FAMILY) {
             Text("Open Family from your Profile tab.", color = Color(0xFF6B7280), modifier = Modifier.padding(top = 24.dp))
         } else {
-            Row(modifier = Modifier.padding(top = 16.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("India", "South Asian", "East Asian", "White", "Black").forEachIndexed { index, label ->
-                    Text(label, color = if (index == selectedFilter) Color.White else Color(0xFF888188), fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(if (index == selectedFilter) Color(0xFFBD32E8) else Color(0xFFF0EFF0)).clickable { selectedFilter = index }.padding(horizontal = 16.dp, vertical = 10.dp))
-                }
-            }
-
             Button(
                 onClick = onGoLive,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF1470)),

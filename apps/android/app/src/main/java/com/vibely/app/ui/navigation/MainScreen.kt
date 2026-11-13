@@ -201,12 +201,14 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
     )
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Match.route
-    val selected = tabs.indexOfFirst { it.route == currentRoute }.takeIf { it >= 0 } ?: 0
+    // -1 on sub-screens (wallet, mall, ...): they are not a tab, so no tab is highlighted
+    // and the bar shows the app name instead of a tab label.
+    val selected = tabs.indexOfFirst { it.route == currentRoute }
 
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(tabs[selected].label, fontWeight = FontWeight.Bold) },
+                title = { Text(tabs.getOrNull(selected)?.label ?: "Vibely", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { navController.navigate(Screen.History.route) }) {
                         Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Call history", tint = Color.White)
@@ -288,6 +290,7 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
                 }
                 composable(Screen.Profile.route) {
                     ProfileScreen(
+                        api = api,
                         walletViewModel = walletViewModel,
                         onOpenTasks = { navController.navigate(Screen.Tasks.route) },
                         onOpenInvitation = { navController.navigate(Screen.Invitation.route) },

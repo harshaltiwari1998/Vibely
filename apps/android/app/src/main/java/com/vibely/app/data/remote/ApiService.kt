@@ -85,6 +85,10 @@ interface ApiService {
     @GET("users/me")
     suspend fun getCurrentUser(): ApiEnvelope<UserResponse>
 
+    /** Only the count is used (profile stats), so the items stay untyped. */
+    @GET("favorites")
+    suspend fun listFavorites(): ApiEnvelope<List<Any>>
+
     @POST("users/me/delete")
     suspend fun deleteAccount(@Body body: Map<String, String>): ApiEnvelope<Any>
 
