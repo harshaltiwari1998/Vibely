@@ -1,6 +1,15 @@
 package com.vibely.app.ui.auth
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.vibely.app.ui.settings.CHILD_SAFETY_URL
+import com.vibely.app.ui.settings.PRIVACY_POLICY_URL
+import com.vibely.app.ui.settings.TERMS_URL
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,8 +77,17 @@ fun SignupScreen(viewModel: AuthViewModel, onNavigateToLogin: () -> Unit) {
     var dobMillis by remember { mutableStateOf<Long?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var referralCode by remember { mutableStateOf("") }
+    var acceptedTerms by remember { mutableStateOf(false) }
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+
+    fun openLegal(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val calendar = remember { Calendar.getInstance() }
     val maxDobMillis = remember { calendar.clone().let { (it as Calendar).apply { add(Calendar.YEAR, -18) }.timeInMillis } }
@@ -81,6 +99,7 @@ fun SignupScreen(viewModel: AuthViewModel, onNavigateToLogin: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(AuthGradient)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -101,7 +120,16 @@ fun SignupScreen(viewModel: AuthViewModel, onNavigateToLogin: () -> Unit) {
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp), colors = authFieldColors())
             Spacer(modifier = Modifier.height(12.dp))
-            OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp), colors = authFieldColors())
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = authFieldColors()
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
             Text("I am", color = Color(0xFF6B7280), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -159,6 +187,22 @@ fun SignupScreen(viewModel: AuthViewModel, onNavigateToLogin: () -> Unit) {
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(value = referralCode, onValueChange = { referralCode = it }, label = { Text("Invite code (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp), colors = authFieldColors())
 
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Checkbox(checked = acceptedTerms, onCheckedChange = { acceptedTerms = it })
+                Text(
+                    "I am 18+ and agree to the Terms, Privacy Policy & zero-tolerance safety rules.",
+                    fontSize = 12.sp,
+                    color = Color(0xFF4B5563),
+                    modifier = Modifier.weight(1f).clickable { acceptedTerms = !acceptedTerms }
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(start = 12.dp)) {
+                Text("Terms", fontSize = 11.sp, color = Color(0xFF7C3AED), fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { openLegal(TERMS_URL) })
+                Text("Privacy", fontSize = 11.sp, color = Color(0xFF7C3AED), fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { openLegal(PRIVACY_POLICY_URL) })
+                Text("Child Safety", fontSize = 11.sp, color = Color(0xFF7C3AED), fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { openLegal(CHILD_SAFETY_URL) })
+            }
+
             if (state is AuthState.Error) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
@@ -178,6 +222,7 @@ fun SignupScreen(viewModel: AuthViewModel, onNavigateToLogin: () -> Unit) {
                         !email.contains("@") -> Toast.makeText(context, "Enter a valid email", Toast.LENGTH_SHORT).show()
                         gender == null -> Toast.makeText(context, "Please select your gender", Toast.LENGTH_SHORT).show()
                         dobMillis == null -> Toast.makeText(context, "Please select your date of birth", Toast.LENGTH_SHORT).show()
+                        !acceptedTerms -> Toast.makeText(context, "Please accept the Terms and confirm you are 18+", Toast.LENGTH_SHORT).show()
                         else -> {
                             viewModel.register(
                                 username = name,

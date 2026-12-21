@@ -19,12 +19,12 @@ interface ProviderConfig {
   webhookSecret: string;
 }
 
-const RAZORPAY_TO_INTERNAL_STATUS: Record<string, "SUCCEEDED" | "FAILED" | "PENDING"> = {
+const RAZORPAY_TO_INTERNAL_STATUS: Record<string, "SUCCEEDED" | "FAILED" | "PENDING" | "REFUNDED"> = {
   captured: "SUCCEEDED",
   authorized: "PENDING",
   created: "PENDING",
   failed: "FAILED",
-  refunded: "SUCCEEDED",
+  refunded: "REFUNDED",
 };
 
 @Injectable()
@@ -107,6 +107,14 @@ export class RazorpayProvider implements PaymentProvider {
     }
 
     const payment = await client.payments.fetch(request.providerPaymentId);
+    if (payment.order_id && payment.order_id !== request.providerRef) {
+      this.logger.warn("Razorpay order_id mismatch", {
+        paymentId: request.paymentId,
+        expectedOrderId: request.providerRef,
+        actualOrderId: payment.order_id,
+      });
+      return { paymentId: request.paymentId, status: "FAILED", amount: 0, currency: payment.currency || "INR" };
+    }
     const status = RAZORPAY_TO_INTERNAL_STATUS[payment.status] ?? "PENDING";
 
     return {
@@ -138,9 +146,10 @@ export class RazorpayProvider implements PaymentProvider {
   async getPaymentStatus(paymentId: string): Promise<PaymentStatusResponse> {
     const client = this.requireClient();
     const payment = await client.payments.fetch(paymentId);
+    const mapped = RAZORPAY_TO_INTERNAL_STATUS[payment.status] ?? "PENDING";
     return {
       paymentId: payment.id,
-      status: RAZORPAY_TO_INTERNAL_STATUS[payment.status] === "SUCCEEDED" ? "SUCCEEDED" : RAZORPAY_TO_INTERNAL_STATUS[payment.status] === "FAILED" ? "FAILED" : "PENDING",
+      status: mapped,
       amount: Number(payment.amount) / 100,
       currency: payment.currency,
     };

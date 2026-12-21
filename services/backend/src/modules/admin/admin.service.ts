@@ -11,8 +11,8 @@ export class AdminService {
   constructor(private readonly prisma: PrismaService, private readonly redis: RedisService) {}
 
   async listUsers(query: { page?: number; limit?: number; search?: string; status?: string } = {}) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
     const where: any = {};
     if (query.search) {
       where.OR = [
@@ -164,8 +164,8 @@ export class AdminService {
   }
 
   async listReports(query: { page?: number; limit?: number; status?: string } = {}) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
     const where = query.status ? { status: query.status as ReportStatus } : {};
 
     const [items, total] = await this.prisma.$transaction([
@@ -187,8 +187,8 @@ export class AdminService {
   }
 
   async listCalls(query: { page?: number; limit?: number } = {}) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.call.findMany({
@@ -207,8 +207,8 @@ export class AdminService {
   }
 
   async listMessages(query: { page?: number; limit?: number } = {}) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.message.findMany({
@@ -227,8 +227,8 @@ export class AdminService {
   }
 
   async listTransactions(query: { page?: number; limit?: number } = {}) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.coinTransaction.findMany({
@@ -254,8 +254,8 @@ export class AdminService {
   }
 
   async listModerationActions(query: { page?: number; limit?: number } = {}) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.moderationAction.findMany({
@@ -327,8 +327,15 @@ export class AdminService {
       if (!this.redis.isReady()) return 0;
       const client = this.redis.getClient();
       if (!client) return 0;
-      const keys = await client.keys("presence:*");
-      return keys.length;
+      let count = 0;
+      let cursor = "0";
+      do {
+        const result = await client.scan(cursor, "MATCH", "presence:*", "COUNT", "100");
+        const [next, keys] = result as [string, string[]];
+        cursor = next;
+        count += keys.length;
+      } while (cursor !== "0");
+      return count;
     } catch {
       return 0;
     }
@@ -336,7 +343,14 @@ export class AdminService {
 
   private async notifyUserOffline(userId: string) {
     try {
-      await this.prisma.user.update({ where: { id: userId }, data: { status: UserStatus.SUSPENDED } });
+      // Revoke active sessions and clear presence without altering the user's status
+      // (previously this overwrote BANNED with SUSPENDED!).
+      await this.prisma.userSession.deleteMany({ where: { userId } });
+      await this.redis.del(`presence:${userId}`);
+      await this.prisma.profile.updateMany({
+        where: { userId },
+        data: { onlineStatus: "OFFLINE", lastSeen: new Date() },
+      });
     } catch {
       // ignore
     }

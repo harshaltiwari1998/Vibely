@@ -2,6 +2,9 @@ package com.vibely.app.ui.navigation
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -109,7 +112,7 @@ private data class IncomingMatchRequest(
     val requesterUsername: String,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () -> Unit) {
     val navController = rememberNavController()
@@ -162,7 +165,11 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
 
     incomingRequest?.let { request ->
         AlertDialog(
-            onDismissRequest = { incomingRequest = null },
+            onDismissRequest = {
+                val matchId = request.matchId
+                incomingRequest = null
+                scope.launch { try { api.declineMatch(mapOf("matchId" to matchId)) } catch (_: Exception) {} }
+            },
             title = { Text(request.requesterUsername) },
             text = { Text("wants a random video call") },
             confirmButton = {
@@ -177,8 +184,9 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
                                 if (resp.success && resp.data != null) {
                                     navController.navigate("call/${resp.data.callId}/${resp.data.otherUserId}/true")
                                 }
-                            } catch (_: Exception) {
+                            } catch (e: Exception) {
                                 incomingRequest = null
+                                android.widget.Toast.makeText(appContext, e.message ?: "Could not accept match", android.widget.Toast.LENGTH_SHORT).show()
                             } finally {
                                 respondingToRequest = false
                             }
@@ -187,7 +195,11 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
                 ) { Text("Accept") }
             },
             dismissButton = {
-                TextButton(onClick = { incomingRequest = null }) { Text("Decline") }
+                TextButton(onClick = {
+                    val matchId = request.matchId
+                    incomingRequest = null
+                    scope.launch { try { api.declineMatch(mapOf("matchId" to matchId)) } catch (_: Exception) {} }
+                }) { Text("Decline") }
             }
         )
     }
@@ -221,7 +233,8 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
             )
         },
         bottomBar = {
-            BottomAppBar(containerColor = Color(0xFF2A0018)) {
+            // While typing, the tab bar would ride up on top of the keyboard and cover the screen's own buttons.
+            if (!WindowInsets.isImeVisible) BottomAppBar(containerColor = Color(0xFF2A0018)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     tabs.forEachIndexed { index, tab ->
                         val sel = selected == index
@@ -255,6 +268,8 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
                     MatchScreen(
                         viewModel = matchViewModel,
                         walletViewModel = walletViewModel,
+                        onOpenWallet = { navController.navigate(Screen.Wallet.route) },
+                        onOpenLeaderboard = { navController.navigate(Screen.Leaderboard.route) },
                         onNavigateToCall = { callId, peerId, isInitiator ->
                             navController.navigate("call/$callId/$peerId/$isInitiator")
                         }
@@ -363,7 +378,14 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
                 composable(Screen.Chat.route, arguments = listOf(navArgument("userId") { type = NavType.StringType })) { backStackEntry ->
                     val peerId = backStackEntry.arguments?.getString("userId") ?: ""
                     val chatViewModel = remember(peerId) { ChatViewModel(api, userId) }
-                    ChatScreen(userId = peerId, myUserId = userId, viewModel = chatViewModel, onWalletChanged = { walletViewModel.refresh() })
+                    ChatScreen(
+                        userId = peerId,
+                        myUserId = userId,
+                        viewModel = chatViewModel,
+                        api = api,
+                        onWalletChanged = { walletViewModel.refresh() },
+                        onBlocked = { navController.popBackStack() }
+                    )
                 }
                 composable(
                     "call/{callId}/{peerId}/{isInitiator}",
@@ -380,6 +402,7 @@ fun MainScreen(api: ApiService, token: String?, userId: String?, onLogout: () ->
                         callId = callId,
                         peerId = peerId,
                         isInitiator = isInitiator,
+                        api = api,
                         onEnded = { navController.popBackStack(Screen.Match.route, inclusive = false) }
                     )
                 }

@@ -243,6 +243,12 @@ interface ApiService {
     @DELETE("blocks/{userId}")
     suspend fun unblockUser(@Path("userId") userId: String): ApiEnvelope<Any>
 
+    @POST("reports")
+    suspend fun reportUser(@Body dto: Map<String, String>): ApiEnvelope<Any>
+
+    @POST("reports/block")
+    suspend fun blockUser(@Body dto: Map<String, String>): ApiEnvelope<Any>
+
     @GET("levels/me")
     suspend fun getLevelStatus(): ApiEnvelope<LevelStatusResponse>
 

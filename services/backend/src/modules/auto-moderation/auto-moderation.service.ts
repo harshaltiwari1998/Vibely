@@ -41,15 +41,18 @@ export class AutoModerationService {
     }
   }
 
-  /** Run after a report is filed — checks whether the target has crossed a report-volume threshold. */
+  /** Run after a report is filed — counts DISTINCT reporters so one user cannot report-bomb a victim. */
   async checkReportVolume(targetUserId: string): Promise<void> {
     try {
       const windowStart = new Date(Date.now() - REPORT_WINDOW_DAYS * 24 * 60 * 60 * 1000);
-      const openReports = await this.prisma.report.count({
+      const distinctReporters = await this.prisma.report.findMany({
         where: { targetUserId, createdAt: { gte: windowStart }, status: { in: ["OPEN", "UNDER_REVIEW"] } },
+        distinct: ["reporterId"],
+        select: { reporterId: true },
       });
-      if (openReports < REPORT_RESTRICT_THRESHOLD) return;
-      await this.escalate(targetUserId, `Automated: ${openReports} reports in the last ${REPORT_WINDOW_DAYS} days`, openReports >= REPORT_SUSPEND_THRESHOLD);
+      const count = distinctReporters.length;
+      if (count < REPORT_RESTRICT_THRESHOLD) return;
+      await this.escalate(targetUserId, `Automated: ${count} distinct reporters in the last ${REPORT_WINDOW_DAYS} days`, count >= REPORT_SUSPEND_THRESHOLD);
     } catch (error) {
       logger.warn("checkReportVolume failed", { targetUserId, error: error instanceof Error ? error.message : "unknown" });
     }
@@ -93,7 +96,7 @@ export class AutoModerationService {
         country: "SYSTEM",
         language: "en",
         status: "ACTIVE",
-        role: "SUPER_ADMIN",
+        role: "MODERATOR",
         emailVerified: true,
       },
     });

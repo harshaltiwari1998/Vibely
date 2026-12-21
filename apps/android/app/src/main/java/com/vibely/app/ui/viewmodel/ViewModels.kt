@@ -525,8 +525,13 @@ class ChatViewModel(private val api: ApiService, private val myUserId: String?) 
                     val current = (_messages.value as? UiState.Success)?.data.orEmpty().toMutableList()
                     current.add(msg)
                     _messages.value = UiState.Success(current)
+                } else {
+                    _input.value = text
+                    _giftMessage.value = "Message failed to send"
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                _input.value = text
+                _giftMessage.value = e.message ?: "Message failed to send"
             }
         }
     }

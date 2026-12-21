@@ -32,6 +32,7 @@ export class AuthController {
   }
 
   @Post("logout")
+  @UseGuards(JwtAuthGuard)
   logout(@Req() _req: unknown, @CurrentUser() user: { id: string }) {
     return this.auth.logout(user.id);
   }

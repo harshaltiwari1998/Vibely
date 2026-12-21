@@ -31,7 +31,7 @@ export interface VerifyPaymentRequest {
 
 export interface VerifyPaymentResponse {
   paymentId: string;
-  status: "SUCCEEDED" | "FAILED" | "PENDING";
+  status: "SUCCEEDED" | "FAILED" | "PENDING" | "REFUNDED";
   amount: number;
   currency: string;
   providerPaymentId?: string;

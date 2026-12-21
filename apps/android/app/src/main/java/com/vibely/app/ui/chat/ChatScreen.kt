@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Flag
+import com.vibely.app.data.remote.ApiService
+import com.vibely.app.ui.components.ReportBlockDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +54,14 @@ import com.vibely.app.ui.viewmodel.ChatViewModel
 import com.vibely.app.ui.viewmodel.UiState
 
 @Composable
-fun ChatScreen(userId: String, myUserId: String?, viewModel: ChatViewModel, onWalletChanged: () -> Unit = {}) {
+fun ChatScreen(
+    userId: String,
+    myUserId: String?,
+    viewModel: ChatViewModel,
+    api: ApiService? = null,
+    onWalletChanged: () -> Unit = {},
+    onBlocked: () -> Unit = {},
+) {
     val context = LocalContext.current
     LaunchedEffect(userId) {
         viewModel.loadMessages(userId)
@@ -63,6 +73,7 @@ fun ChatScreen(userId: String, myUserId: String?, viewModel: ChatViewModel, onWa
     val isSendingGift by viewModel.isSendingGift.collectAsState()
     val giftMessage by viewModel.giftMessage.collectAsState()
     var showGifts by remember { mutableStateOf(false) }
+    var showSafetyDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(giftMessage) {
@@ -73,6 +84,18 @@ fun ChatScreen(userId: String, myUserId: String?, viewModel: ChatViewModel, onWa
     }
 
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF8FAFC))) {
+        if (api != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Chat", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFF111827))
+                IconButton(onClick = { showSafetyDialog = true }) {
+                    Icon(imageVector = Icons.Filled.Flag, contentDescription = "Report or block", tint = Color(0xFF6B7280))
+                }
+            }
+        }
         when (state) {
             is UiState.Loading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -174,6 +197,16 @@ fun ChatScreen(userId: String, myUserId: String?, viewModel: ChatViewModel, onWa
                 }
             }
         }
+    }
+
+    if (showSafetyDialog && api != null) {
+        ReportBlockDialog(
+            api = api,
+            targetUserId = userId,
+            targetType = "CHAT",
+            onDismiss = { showSafetyDialog = false },
+            onBlocked = onBlocked,
+        )
     }
 }
 

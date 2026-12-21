@@ -25,14 +25,17 @@ export function AdminWithdrawalsPage() {
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<string>("PENDING");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
+    setError(null);
     try {
       const { data } = await api.get("/withdrawals", { params: filter ? { status: filter } : {} });
       setWithdrawals(unwrap<{ items: Withdrawal[] }>(data).items ?? []);
     } catch {
       setWithdrawals([]);
+      setError("Failed to load withdrawal requests.");
     } finally {
       setLoading(false);
     }
@@ -41,10 +44,14 @@ export function AdminWithdrawalsPage() {
   useEffect(() => { load(); }, [filter]);
 
   const review = async (id: string, action: "APPROVE" | "REJECT" | "MARK_PAID") => {
+    const note = window.prompt(`Optional note for ${action.replace("_", " ").toLowerCase()}:`) ?? undefined;
     setBusyId(id);
+    setError(null);
     try {
-      await api.post(`/withdrawals/${id}/review`, { action });
+      await api.post(`/withdrawals/${id}/review`, { action, note });
       await load();
+    } catch {
+      setError(`Failed to ${action.toLowerCase()} withdrawal.`);
     } finally {
       setBusyId(null);
     }
@@ -65,6 +72,7 @@ export function AdminWithdrawalsPage() {
           <button className="btn-secondary" onClick={load} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button>
         </div>
       </div>
+      {error && <div className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">{error}</div>}
       <div className="space-y-2">
         {withdrawals.length === 0 && <div className="card">No withdrawal requests found.</div>}
         {withdrawals.map((w) => (

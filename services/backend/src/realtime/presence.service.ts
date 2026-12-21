@@ -42,7 +42,8 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
   }
 
   async heartbeat(userId: string): Promise<void> {
-    await this.redis.set(`${this.prefix}${userId}`, "alive", 60);
+    // Refresh TTL without overwriting the stored socketId.
+    await this.redis.expire(`${this.prefix}${userId}`, 60);
   }
 
   async getSocketId(userId: string): Promise<string | null> {

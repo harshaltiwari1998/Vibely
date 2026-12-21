@@ -47,6 +47,8 @@ import com.vibely.app.ui.viewmodel.WalletViewModel
 fun MatchScreen(
     viewModel: MatchViewModel,
     walletViewModel: WalletViewModel,
+    onOpenWallet: () -> Unit = {},
+    onOpenLeaderboard: () -> Unit = {},
     onNavigateToCall: (callId: String, peerId: String, isInitiator: Boolean) -> Unit = { _, _, _ -> }
 ) {
     val matchState by viewModel.matchState.collectAsState()
@@ -68,10 +70,10 @@ fun MatchScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text("💎 $diamonds", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 16.dp, vertical = 10.dp))
+                Text("💎 $diamonds", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.18f)).clickable { onOpenWallet() }.padding(horizontal = 16.dp, vertical = 10.dp))
                 Spacer(modifier = Modifier.weight(1f))
-                Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFFF1470)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.EmojiEvents, null, tint = Color.White)
+                Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFFF1470)).clickable { onOpenLeaderboard() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.EmojiEvents, "Leaderboard", tint = Color.White)
                 }
             }
 

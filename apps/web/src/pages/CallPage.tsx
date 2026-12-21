@@ -21,6 +21,7 @@ export function CallPage() {
   const peerIdRef = useRef<string | null>(null);
   const [call, setCall] = useState<VideoCallService | null>(null);
   const signalSocketRef = useRef<Socket | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [muted, setMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
   const [callState, setCallState] = useState<CallState>("idle");
@@ -79,6 +80,10 @@ export function CallPage() {
     };
 
     const onCallEnded = () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
       endCall(false);
       setRemoteStatus("ended");
     };
@@ -86,6 +91,10 @@ export function CallPage() {
     const onCallFailed = () => {
       setCallState("failed");
       setRemoteStatus("failed");
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
       endCall(false);
     };
 
@@ -122,18 +131,26 @@ export function CallPage() {
       signalSock.off(RealtimeEvent.CallAnswer, onCallAnswer);
       signalSock.off(RealtimeEvent.IceCandidate, onIceCandidate);
       signalSock.off(RealtimeEvent.CallReady, onCallReady);
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
       endCall(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
 
   const startCall = async (sock: Socket, cid: string, isInitiator: boolean) => {
-    const service = new VideoCallService({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "turn:turn.vibely.app:3478", username: "vibely", credential: "vibely" },
-      ],
-    });
+    const turnUrl = import.meta.env.VITE_TURN_URL as string | undefined;
+    const iceServers: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+    if (turnUrl) {
+      iceServers.push({
+        urls: turnUrl,
+        username: (import.meta.env.VITE_TURN_USERNAME as string | undefined) || undefined,
+        credential: (import.meta.env.VITE_TURN_CREDENTIAL as string | undefined) || undefined,
+      });
+    }
+    const service = new VideoCallService({ iceServers });
     service.onRemoteStream = (remoteStream) => {
       if (remoteVideo.current) {
         remoteVideo.current.srcObject = remoteStream;
@@ -187,10 +204,16 @@ export function CallPage() {
   };
 
   const startTimer = () => {
-    const interval = setInterval(() => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => {
       setElapsed((e) => e + 1);
     }, 1000);
-    return () => clearInterval(interval);
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
   };
 
   // `notifyServer` must stay false for the effect-cleanup path: React 18

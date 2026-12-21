@@ -54,6 +54,9 @@ fun HistoryScreen(viewModel: CallViewModel) {
                 }
             }
             is UiState.Success -> {
+                if ((state as UiState.Success<List<com.vibely.app.data.model.CallLog>>).data.isEmpty()) {
+                    Text("No calls yet", color = Color(0xFF6B7280), modifier = Modifier.padding(top = 24.dp))
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val logs = (state as UiState.Success<List<com.vibely.app.data.model.CallLog>>).data
                     items(logs) { item ->

@@ -30,11 +30,23 @@ import androidx.compose.ui.unit.sp
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.vibely.app.BuildConfig
 import com.vibely.app.data.remote.ApiService
 import kotlinx.coroutines.launch
-import retrofit2.HttpException
+import com.vibely.app.data.remote.ApiException
 
 const val PRIVACY_POLICY_URL = "https://vibely-app-alpha.vercel.app/privacy"
+const val TERMS_URL = "https://vibely-app-alpha.vercel.app/terms"
+const val CHILD_SAFETY_URL = "https://vibely-app-alpha.vercel.app/child-safety"
+const val REFUND_POLICY_URL = "https://vibely-app-alpha.vercel.app/refund"
+
+private fun openUrl(context: android.content.Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: Exception) {
+        Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
+    }
+}
 
 private fun formatBytes(bytes: Long): String {
     if (bytes < 1024 * 1024) return "${bytes / 1024} KB"
@@ -60,24 +72,35 @@ fun SettingsScreen(api: ApiService, onLogout: () -> Unit, onOpenBlacklist: () ->
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             color = Color(0xFF111827)
         )
-        listOf("App Language" to "English", "Account" to "", "Message Notification" to "", "Set password" to "To bind", "Withdrawal password" to "", "Google" to "Connected", "Privacy settings" to "", "Personal blacklist" to "", "Clear cache" to "", "Privacy policy" to "", "About us" to "V1.1.2.2").forEach { (label, value) ->
+        listOf(
+            "Personal blacklist" to "",
+            "Clear cache" to "",
+            "Privacy policy" to "",
+            "Terms of service" to "",
+            "Child safety standards" to "",
+            "Refund policy" to "",
+            "Version" to BuildConfig.VERSION_NAME
+        ).forEach { (label, value) ->
             Row(
                 modifier = Modifier.fillMaxWidth().clickable {
                     when (label) {
                         "Personal blacklist" -> onOpenBlacklist()
-                        "Privacy policy" -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)))
+                        "Privacy policy" -> openUrl(context, PRIVACY_POLICY_URL)
+                        "Terms of service" -> openUrl(context, TERMS_URL)
+                        "Child safety standards" -> openUrl(context, CHILD_SAFETY_URL)
+                        "Refund policy" -> openUrl(context, REFUND_POLICY_URL)
                         "Clear cache" -> {
                             val freed = clearCacheDir(context.cacheDir)
                             Toast.makeText(context, "Cleared ${formatBytes(freed)}", Toast.LENGTH_SHORT).show()
                         }
-                        else -> Toast.makeText(context, "$label is coming soon", Toast.LENGTH_SHORT).show()
+                        else -> {}
                     }
                 }.padding(horizontal = 24.dp, vertical = 21.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(label, modifier = Modifier.weight(1f), color = Color(0xFF3C3A3C), fontSize = 21.sp)
                 Text(value, color = if (value == "Connected") Color(0xFF14C9A0) else Color(0xFFBDBDBD), fontSize = 15.sp)
-                Text("›", color = Color(0xFFC8C8C8), fontSize = 32.sp, modifier = Modifier.padding(start = 10.dp))
+                if (label != "Version") Text("›", color = Color(0xFFC8C8C8), fontSize = 32.sp, modifier = Modifier.padding(start = 10.dp))
             }
         }
         Row(
@@ -145,8 +168,8 @@ private fun DeleteAccountDialog(api: ApiService, onDismiss: () -> Unit, onDelete
                         try {
                             api.deleteAccount(mapOf("password" to password))
                             onDeleted()
-                        } catch (e: HttpException) {
-                            error = if (e.code() == 401) "Incorrect password" else "Couldn't delete account (${e.code()})"
+                        } catch (e: ApiException) {
+                            error = if (e.code == 401) "Incorrect password" else (e.message ?: "Couldn't delete account")
                         } catch (e: Exception) {
                             error = e.message ?: "Network error"
                         } finally {

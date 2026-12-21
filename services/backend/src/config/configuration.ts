@@ -1,15 +1,26 @@
 import { registerAs } from "@nestjs/config";
 
+function readSecret(envName: string, devFallback: string): string {
+  const value = process.env[envName];
+  if (process.env.NODE_ENV === "production") {
+    if (!value || value.length < 16 || value === devFallback || value.startsWith("change-me")) {
+      throw new Error(`Missing or insecure production secret: ${envName}`);
+    }
+    return value;
+  }
+  return value || devFallback;
+}
+
 /** Centralised configuration loaded from environment variables. */
 export default registerAs("app", () => ({
   name: process.env.APP_NAME || "Vibely",
   env: process.env.NODE_ENV || "development",
-  port: parseInt(process.env.API_PORT || "4000", 10),
+  port: parseInt(process.env.PORT || process.env.API_PORT || "4000", 10),
   webUrl: process.env.WEB_URL || "http://localhost:5173",
   adminUrl: process.env.ADMIN_URL || "http://localhost:5174",
-  corsOrigin: process.env.CORS_ORIGIN || "*",
-  jwtSecret: process.env.JWT_SECRET || "change-me-access-secret",
-  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || "change-me-refresh-secret",
+  corsOrigin: process.env.CORS_ORIGIN || "",
+  jwtSecret: readSecret("JWT_SECRET", "change-me-access-secret"),
+  jwtRefreshSecret: readSecret("JWT_REFRESH_SECRET", "change-me-refresh-secret"),
   // Numeric seconds, not a bare digit string: jsonwebtoken's `expiresIn` only
   // parses strings via the `ms` package, which requires a unit (e.g. "900s")
   // and silently no-ops on unitless digits, making tokens expire immediately.

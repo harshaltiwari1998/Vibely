@@ -1,0 +1,99 @@
+# Render Blueprint for Vibely backend + PostgreSQL + Redis (Key Value).
+# Deploy: Render Dashboard -> New -> Blueprint -> select harshaltiwari1998/Vibely
+# Branch defaults to play-store-release. Fill in sync:false secrets in Render.
+
+services:
+  - type: web
+    name: vibely-backend
+    runtime: docker
+    plan: starter
+    region: singapore
+    branch: play-store-release
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_NAME
+        value: Vibely
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vibely-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: vibely-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: "900"
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: "604800"
+      - key: WEB_URL
+        value: https://vibely-app-alpha.vercel.app
+      - key: ADMIN_URL
+        value: https://vibely-app-alpha.vercel.app
+      - key: CORS_ORIGIN
+        value: https://vibely-app-alpha.vercel.app
+      # ---- Real-time Video (LiveKit + TURN) ----
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: TURN_SERVER_URL
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_PASSWORD
+        sync: false
+      # ---- Payments (razorpay | stripe) ----
+      - key: PAYMENT_PROVIDER
+        value: razorpay
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_SANDBOX
+        value: "false"
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      # ---- Google Play Billing / User Choice Billing ----
+      - key: GOOGLE_PLAY_PACKAGE_NAME
+        value: com.vibelyChat.app
+      - key: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: GOOGLE_PLAY_RTDN_TOKEN
+        sync: false
+      - key: GOOGLE_PLAY_TAX_PERCENT
+        value: "18"
+      - key: GOOGLE_PLAY_DEFAULT_REGION
+        value: IN
+
+  - type: keyvalue
+    name: vibely-redis
+    plan: free # Upgrade to "starter" before heavy production traffic
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+databases:
+  - name: vibely-db
+    databaseName: vibely
+    user: vibely
+    plan: 0.1c-256mb # Change to "free" only for short testing (expires after 30 days)
+    region: singapore
+    postgresMajorVersion: "16"

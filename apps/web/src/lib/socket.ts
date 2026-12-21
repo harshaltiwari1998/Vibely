@@ -1,6 +1,8 @@
 import { io, Socket } from "socket.io-client";
 
-const wsUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:4000";
+const wsUrl = ((import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:4000")
+  .replace(/\/+$/, "")
+  .replace(/\/api$/, "");
 
 let socket: Socket | null = null;
 let currentToken: string | null = null;

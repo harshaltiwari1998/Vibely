@@ -41,7 +41,7 @@
     <string name="chat_send">भेजें</string>
     <string name="chat_no_conversations">कोई बातचीत नहीं।</string>
     <string name="chat_select_conversation">बातचीत चुनें</string>
-    <string name="chat_typing">किसी टाइप कर रहा है...</string>
+    <string name="chat_typing">कोई टाइप कर रहा है...</string>
 
     <!-- Call -->
     <string name="call_title">वीडियो कॉल</string>

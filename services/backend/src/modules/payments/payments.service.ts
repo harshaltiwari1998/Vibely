@@ -9,14 +9,16 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { randomUUID } from "crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { PaymentProvider } from "./payment.provider";
 import { RazorpayProvider } from "./razorpay.provider";
+import { StripeProvider } from "./stripe.provider";
 import { WalletService } from "../wallet/wallet.service";
 import { ConfigService } from "@nestjs/config";
 import { RealtimeGateway } from "../../realtime/realtime.gateway";
 import { RealtimeEvent } from "@vibely/types";
-import { Prisma, TransactionType } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { AutoModerationService } from "../auto-moderation/auto-moderation.service";
 import { GooglePlayApiError, GooglePlayClient } from "./google-play.client";
 
@@ -36,6 +38,8 @@ const PLAY_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 @Injectable()
 export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   private readonly provider: PaymentProvider;
+  private readonly razorpay: RazorpayProvider;
+  private readonly stripe: StripeProvider;
   private readonly googlePlay: GooglePlayClient;
   private reportTimer?: NodeJS.Timeout;
 
@@ -46,13 +50,23 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     private readonly gateway: RealtimeGateway,
     private readonly autoModeration: AutoModerationService,
   ) {
+    this.razorpay = new RazorpayProvider(this.configService);
+    this.stripe = new StripeProvider(this.configService);
     const providerName = this.configService.get<string>("payments.provider", "razorpay");
     if (providerName === "razorpay") {
-      this.provider = new RazorpayProvider(this.configService);
+      this.provider = this.razorpay;
+    } else if (providerName === "stripe") {
+      this.provider = this.stripe;
     } else {
       throw new BadRequestException(`Unsupported payment provider: ${providerName}`);
     }
     this.googlePlay = new GooglePlayClient(this.configService);
+  }
+
+  private getProviderByName(name: string): PaymentProvider {
+    if (name === "stripe") return this.stripe;
+    if (name === "razorpay") return this.razorpay;
+    return this.provider;
   }
 
   onModuleInit() {
@@ -90,7 +104,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   async createPayment(
     userId: string,
-    dto: { packageId?: string; playProductId?: string; idempotencyKey?: string; externalTransactionToken?: string },
+    dto: { packageId?: string; playProductId?: string; idempotencyKey?: string; externalTransactionToken?: string; provider?: string },
   ) {
     const { packageId, playProductId, idempotencyKey, externalTransactionToken } = dto;
 
@@ -105,55 +119,71 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (!packageRecord || !packageRecord.active) {
       throw new NotFoundException("Coin package not found");
     }
+
+    const activeProvider =
+      dto.provider === "stripe" && this.stripe.configured
+        ? this.stripe
+        : dto.provider === "razorpay"
+          ? this.razorpay
+          : this.provider;
+
     const coinAmount = packageRecord.coins;
     const price = packageRecord.price;
     const paymentCurrency = packageRecord.currency;
 
-    // Only short-circuit on a genuine idempotency replay (caller explicitly
-    // passed the same key back). Without this guard, `idempotencyKey ||
-    // undefined` drops the field from the query entirely and Prisma matches
-    // *any* pending/succeeded payment for the user — so a user who abandoned
-    // one recharge would get that stale order back for every later purchase,
-    // even a different pack, and without a providerKeyId (breaking checkout).
     if (idempotencyKey) {
       const existingPayment = await this.prisma.payment.findFirst({
         where: { idempotencyKey, userId, status: { in: ["PENDING", "SUCCEEDED"] } },
       });
       if (existingPayment) {
+        if (existingPayment.packageId && existingPayment.packageId !== packageRecord.id) {
+          throw new ConflictException("Idempotency key already used for a different package");
+        }
         return {
           paymentId: existingPayment.id,
+          provider: existingPayment.provider,
           providerRef: existingPayment.providerRef || "",
           amount: existingPayment.amount,
           currency: existingPayment.currency,
           status: existingPayment.status,
-          providerKeyId: this.configService.get<string>("payments.razorpay.keyId", ""),
+          providerKeyId:
+            existingPayment.provider === "stripe"
+              ? this.configService.get<string>("payments.stripe.publishableKey", "")
+              : this.configService.get<string>("payments.razorpay.keyId", ""),
         };
       }
     }
 
+    const key = idempotencyKey || `pay_${randomUUID()}`;
     const payment = await this.prisma.payment.create({
       data: {
         userId,
-        provider: this.provider.getProviderName(),
+        provider: activeProvider.getProviderName(),
         packageId: packageRecord.id,
         coins: coinAmount,
         amount: price,
         currency: paymentCurrency,
         status: "PENDING",
-        idempotencyKey: idempotencyKey || `pay_${userId}_${Date.now()}`,
+        idempotencyKey: key,
         externalTransactionToken: externalTransactionToken || null,
       },
     });
 
-    const providerResponse = await this.provider.createPayment({
-      userId,
-      amount: price,
-      currency: paymentCurrency,
-      packageId: packageRecord.id,
-      coins: coinAmount,
-      idempotencyKey: payment.idempotencyKey || undefined,
-      metadata: { paymentId: payment.id },
-    });
+    let providerResponse;
+    try {
+      providerResponse = await activeProvider.createPayment({
+        userId,
+        amount: price,
+        currency: paymentCurrency,
+        packageId: packageRecord.id,
+        coins: coinAmount,
+        idempotencyKey: key,
+        metadata: { paymentId: payment.id },
+      });
+    } catch (e) {
+      await this.prisma.payment.update({ where: { id: payment.id }, data: { status: "FAILED" } }).catch(() => {});
+      throw e;
+    }
 
     const updatedPayment = await this.prisma.payment.update({
       where: { id: payment.id },
@@ -162,7 +192,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    logger.log("Payment created", { paymentId: updatedPayment.id, userId, amount: price });
+    logger.log("Payment created", { paymentId: updatedPayment.id, userId, provider: updatedPayment.provider, amount: price });
     this.gateway.server.to(userId).emit(RealtimeEvent.PaymentCreated, {
       paymentId: updatedPayment.id,
       amount: updatedPayment.amount,
@@ -171,6 +201,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     });
     return {
       paymentId: updatedPayment.id,
+      provider: updatedPayment.provider,
       providerRef: updatedPayment.providerRef || "",
       amount: updatedPayment.amount,
       currency: updatedPayment.currency,
@@ -180,6 +211,38 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       qrCode: providerResponse.qrCode,
       upiLink: providerResponse.upiLink,
     };
+  }
+
+  /**
+   * Atomically transitions a PENDING/FAILED payment to SUCCEEDED and credits
+   * coins inside the SAME database transaction so concurrent verify/webhook
+   * calls can never double-credit.
+   */
+  private async markPaymentSucceededAndCredit(
+    paymentId: string,
+    providerPaymentId?: string,
+    webhookPayload?: string,
+  ): Promise<{ credited: boolean; payment: Prisma.PaymentGetPayload<object> | null }> {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.payment.updateMany({
+        where: { id: paymentId, status: { in: ["PENDING", "FAILED"] } },
+        data: {
+          status: "SUCCEEDED",
+          ...(providerPaymentId ? { providerPaymentId } : {}),
+          ...(webhookPayload ? { webhookPayload } : {}),
+          verifiedAt: new Date(),
+        },
+      });
+      if (claim.count === 0) {
+        return { credited: false, payment: await tx.payment.findUnique({ where: { id: paymentId } }) };
+      }
+      const updated = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
+      if (updated.coins > 0) {
+        await this.wallet.addCoins(updated.userId, updated.coins, "PURCHASE", `payment:${paymentId}`, tx);
+      }
+      return { credited: true, payment: updated };
+    });
+    return result;
   }
 
   async verifyPayment(userId: string, paymentId: string, providerPaymentId?: string, signature?: string) {
@@ -199,7 +262,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException("Payment has no provider reference");
     }
 
-    const verification = await this.provider.verifyPayment({
+    const activeProvider = this.getProviderByName(payment.provider);
+    const verification = await activeProvider.verifyPayment({
       paymentId: payment.id,
       providerRef: payment.providerRef,
       providerPaymentId,
@@ -207,45 +271,39 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (verification.status === "SUCCEEDED") {
-      await this.prisma.$transaction(async (tx) => {
-        const updatedPayment = await tx.payment.update({
-          where: { id: paymentId },
-          data: {
-            status: "SUCCEEDED",
-            providerPaymentId: verification.providerPaymentId,
-            verifiedAt: new Date(),
-          },
+      const amountMatches = Math.abs(verification.amount - payment.amount) < 0.01;
+      const currencyMatches = verification.currency.toUpperCase() === payment.currency.toUpperCase();
+      if (!amountMatches || !currencyMatches) {
+        logger.error("Payment amount/currency mismatch on verify", {
+          paymentId,
+          expectedAmount: payment.amount,
+          actualAmount: verification.amount,
+          expectedCurrency: payment.currency,
+          actualCurrency: verification.currency,
         });
+        throw new BadRequestException("Payment amount or currency mismatch");
+      }
 
-        if (updatedPayment.status === "SUCCEEDED" && updatedPayment.coins > 0) {
-          const wallet = await this.wallet.addCoins(
-            updatedPayment.userId,
-            updatedPayment.coins,
-            "PURCHASE",
-            updatedPayment.id,
-          );
-
-          await tx.coinTransaction.update({
-            where: { id: wallet.transaction.id },
-            data: {
-              reference: `payment:${paymentId}`,
-            },
-          });
-        }
+      const { credited } = await this.markPaymentSucceededAndCredit(paymentId, verification.providerPaymentId);
+      if (credited) {
+        logger.log("Payment verified and coins credited", { paymentId, userId: payment.userId });
+        this.gateway.server.to(payment.userId).emit(RealtimeEvent.PaymentSucceeded, {
+          paymentId: payment.id,
+          amount: payment.amount,
+          currency: payment.currency,
+          coins: payment.coins,
+        });
+        await this.autoModeration.checkUserRisk(payment.userId);
+        await this.reportExternalTransaction(paymentId);
+      }
+    } else if (verification.status === "REFUNDED") {
+      await this.prisma.payment.updateMany({
+        where: { id: paymentId, status: { in: ["PENDING", "FAILED"] } },
+        data: { status: "REFUNDED", providerPaymentId: verification.providerPaymentId },
       });
-
-      logger.log("Payment verified and coins credited", { paymentId, userId: payment.userId });
-      this.gateway.server.to(payment.userId).emit(RealtimeEvent.PaymentSucceeded, {
-        paymentId: payment.id,
-        amount: payment.amount,
-        currency: payment.currency,
-        coins: payment.coins,
-      });
-      await this.autoModeration.checkUserRisk(payment.userId);
-      await this.reportExternalTransaction(paymentId);
     } else if (verification.status === "FAILED") {
-      await this.prisma.payment.update({
-        where: { id: paymentId },
+      await this.prisma.payment.updateMany({
+        where: { id: paymentId, status: "PENDING" },
         data: { status: "FAILED" },
       });
       this.gateway.server.to(payment.userId).emit(RealtimeEvent.PaymentFailed, {
@@ -263,15 +321,36 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
    * data is logically identical, because key order/whitespace can differ.
    */
   async handleWebhook(rawBody: Buffer | string, signature: string) {
-    if (!this.provider.verifyWebhookSignature(rawBody, signature || "")) {
-      logger.warn("Invalid webhook signature");
+    if (!this.razorpay.verifyWebhookSignature(rawBody, signature || "")) {
+      logger.warn("Invalid Razorpay webhook signature");
       throw new BadRequestException("Invalid webhook signature");
     }
 
-    const event = JSON.parse(rawBody.toString()) as {
+    let event: {
       event: string;
-      payload?: { payment?: { entity?: { id: string; order_id: string; status: string } } };
+      payload?: {
+        payment?: { entity?: { id: string; order_id: string; status: string; amount?: number; currency?: string } };
+        refund?: { entity?: { id: string; payment_id: string; amount?: number } };
+      };
     };
+    try {
+      event = JSON.parse(rawBody.toString());
+    } catch {
+      throw new BadRequestException("Invalid webhook JSON");
+    }
+
+    if (event.event === "payment.refunded" || event.event === "refund.processed") {
+      const paymentIdRef = event.payload?.refund?.entity?.payment_id ?? event.payload?.payment?.entity?.id;
+      if (paymentIdRef) {
+        await this.markExternalRefund(paymentIdRef, rawBody.toString());
+      }
+      return { success: true };
+    }
+
+    if (event.event !== "payment.captured" && event.event !== "payment.failed") {
+      return { success: true };
+    }
+
     const entity = event.payload?.payment?.entity;
     if (!entity?.order_id) {
       logger.warn("Webhook missing payment entity", { event: event.event });
@@ -281,7 +360,6 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const existingPayment = await this.prisma.payment.findFirst({
       where: { providerRef: entity.order_id },
     });
-
     if (!existingPayment) {
       logger.warn("Webhook received for unknown payment", { orderId: entity.order_id });
       return { success: true };
@@ -291,46 +369,137 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       return { success: true };
     }
 
-    const newStatus = entity.status === "captured" ? "SUCCEEDED" : entity.status === "failed" ? "FAILED" : "PENDING";
-    if (newStatus === "PENDING") {
-      return { success: true };
+    if (event.event === "payment.captured" && entity.status === "captured") {
+      if (entity.amount !== undefined) {
+        const amountOk = Math.abs(entity.amount / 100 - existingPayment.amount) < 0.01;
+        const currencyOk = !entity.currency || entity.currency.toUpperCase() === existingPayment.currency.toUpperCase();
+        if (!amountOk || !currencyOk) {
+          logger.error("Razorpay webhook amount/currency mismatch", { paymentId: existingPayment.id });
+          return { success: true };
+        }
+      }
+      const { credited } = await this.markPaymentSucceededAndCredit(existingPayment.id, entity.id, rawBody.toString());
+      if (credited) {
+        this.gateway.server.to(existingPayment.userId).emit(RealtimeEvent.PaymentSucceeded, {
+          paymentId: existingPayment.id,
+          amount: existingPayment.amount,
+          currency: existingPayment.currency,
+          coins: existingPayment.coins,
+        });
+        await this.autoModeration.checkUserRisk(existingPayment.userId);
+        await this.reportExternalTransaction(existingPayment.id);
+      }
+      logger.log("Razorpay webhook credited payment", { paymentId: existingPayment.id, credited });
+    } else if (event.event === "payment.failed") {
+      await this.prisma.payment.updateMany({
+        where: { id: existingPayment.id, status: "PENDING" },
+        data: { status: "FAILED", providerPaymentId: entity.id, webhookPayload: rawBody.toString() },
+      });
     }
+
+    return { success: true };
+  }
+
+  /** Public Stripe webhook endpoint (Checkout Session completion, expiry, and charge refunds). */
+  async handleStripeWebhook(rawBody: Buffer | string, signature: string) {
+    if (!this.stripe.verifyWebhookSignature(rawBody, signature || "")) {
+      logger.warn("Invalid Stripe webhook signature");
+      throw new BadRequestException("Invalid webhook signature");
+    }
+
+    let event: {
+      type: string;
+      data?: {
+        object?: {
+          id: string;
+          payment_status?: string;
+          payment_intent?: string;
+          amount_total?: number;
+          currency?: string;
+          metadata?: { paymentId?: string };
+        };
+      };
+    };
+    try {
+      event = JSON.parse(rawBody.toString());
+    } catch {
+      throw new BadRequestException("Invalid webhook JSON");
+    }
+
+    const obj = event.data?.object;
+    if (!obj) return { received: true };
+
+    if (event.type === "checkout.session.completed" && obj.payment_status === "paid") {
+      const payment = await this.prisma.payment.findFirst({
+        where: { OR: [{ providerRef: obj.id }, ...(obj.metadata?.paymentId ? [{ id: obj.metadata.paymentId }] : [])] },
+      });
+      if (!payment) return { received: true };
+      const { credited } = await this.markPaymentSucceededAndCredit(payment.id, obj.payment_intent || obj.id, rawBody.toString());
+      if (credited) {
+        this.gateway.server.to(payment.userId).emit(RealtimeEvent.PaymentSucceeded, {
+          paymentId: payment.id,
+          amount: payment.amount,
+          currency: payment.currency,
+          coins: payment.coins,
+        });
+        await this.autoModeration.checkUserRisk(payment.userId);
+      }
+    } else if (event.type === "checkout.session.expired") {
+      await this.prisma.payment.updateMany({
+        where: { providerRef: obj.id, status: "PENDING" },
+        data: { status: "FAILED", webhookPayload: rawBody.toString() },
+      });
+    } else if (event.type === "charge.refunded" && obj.payment_intent) {
+      await this.markExternalRefund(obj.payment_intent, rawBody.toString());
+    }
+
+    return { received: true };
+  }
+
+  /** Public Google Play Real-Time Developer Notification (Pub/Sub push) endpoint. */
+  async handleGooglePlayRtdn(body: { message?: { data?: string } }, authToken?: string) {
+    const expected = this.configService.get<string>("payments.googlePlay.rtdnToken", "");
+    if (!expected || authToken !== expected) {
+      throw new ForbiddenException("Invalid RTDN verification token");
+    }
+    const raw = body?.message?.data;
+    if (!raw) return { ok: true };
+
+    let notification: { voidedPurchaseNotification?: { purchaseToken?: string } };
+    try {
+      notification = JSON.parse(Buffer.from(raw, "base64").toString("utf8"));
+    } catch {
+      return { ok: true };
+    }
+
+    if (notification.voidedPurchaseNotification?.purchaseToken) {
+      await this.voidGooglePlayToken(notification.voidedPurchaseNotification.purchaseToken);
+    }
+    return { ok: true };
+  }
+
+  private async markExternalRefund(providerPaymentId: string, webhookPayload?: string) {
+    const payment = await this.prisma.payment.findFirst({ where: { providerPaymentId } });
+    if (!payment || payment.status !== "SUCCEEDED") return;
 
     await this.prisma.$transaction(async (tx) => {
-      const updatedPayment = await tx.payment.update({
-        where: { id: existingPayment.id },
-        data: {
-          status: newStatus,
-          providerPaymentId: entity.id,
-          webhookPayload: rawBody.toString(),
-          verifiedAt: new Date(),
-        },
+      const claim = await tx.payment.updateMany({
+        where: { id: payment.id, status: "SUCCEEDED" },
+        data: { status: "REFUNDED", ...(webhookPayload ? { webhookPayload } : {}) },
       });
-
-      if (updatedPayment.status === "SUCCEEDED" && updatedPayment.coins > 0) {
-        const wallet = await this.wallet.addCoins(
-          updatedPayment.userId,
-          updatedPayment.coins,
-          "PURCHASE",
-          updatedPayment.id,
-        );
-
-        await tx.coinTransaction.update({
-          where: { id: wallet.transaction.id },
-          data: {
-            reference: `payment:${existingPayment.id}`,
-          },
-        });
+      if (claim.count === 0) return;
+      const wallet = await tx.wallet.findUnique({ where: { userId: payment.userId } });
+      const recoverable = Math.min(payment.coins, wallet?.balance ?? 0);
+      if (recoverable > 0) {
+        await this.wallet.deductCoins(payment.userId, recoverable, "REFUND", `refund:${payment.id}`, tx);
       }
+      logger.warn("External refund processed", {
+        paymentId: payment.id,
+        coinsRecovered: recoverable,
+        coinsShort: payment.coins - recoverable,
+      });
     });
-
-    if (newStatus === "SUCCEEDED") {
-      await this.autoModeration.checkUserRisk(existingPayment.userId);
-      await this.reportExternalTransaction(existingPayment.id);
-    }
-
-    logger.log("Webhook processed", { paymentId: existingPayment.id, status: newStatus });
-    return { success: true };
+    await this.autoModeration.checkUserRisk(payment.userId);
   }
 
   async getPaymentStatus(userId: string, paymentId: string) {
@@ -373,13 +542,17 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (payment.status !== "SUCCEEDED") {
       throw new BadRequestException("Payment is not in refundable state");
     }
-
     if (!payment.providerPaymentId) {
       throw new BadRequestException("Payment has no provider charge id to refund");
     }
 
-    const refundAmount = amount || payment.amount;
-    const refund = await this.provider.refundPayment({
+    const refundAmount = amount ?? payment.amount;
+    if (!Number.isFinite(refundAmount) || refundAmount <= 0 || refundAmount > payment.amount) {
+      throw new BadRequestException("Invalid refund amount");
+    }
+
+    const activeProvider = this.getProviderByName(payment.provider);
+    const refund = await activeProvider.refundPayment({
       paymentId: payment.providerPaymentId,
       amount: refundAmount,
       reason,
@@ -387,43 +560,53 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
     if (refund.status === "PROCESSING" || refund.status === "SUCCEEDED") {
       await this.prisma.$transaction(async (tx) => {
-        await tx.payment.update({
-          where: { id: paymentId },
+        const claim = await tx.payment.updateMany({
+          where: { id: paymentId, status: "SUCCEEDED" },
           data: { status: "REFUNDED" },
         });
+        if (claim.count === 0) return;
 
         const refundCoins = Math.round((payment.coins * refundAmount) / payment.amount);
-        if (refundCoins > 0) {
-          await this.wallet.deductCoins(
-            payment.userId,
-            refundCoins,
-            "REFUND",
-            `refund:${paymentId}`,
-          );
+        const wallet = await tx.wallet.findUnique({ where: { userId: payment.userId } });
+        const recoverable = Math.min(refundCoins, wallet?.balance ?? 0);
+        if (recoverable > 0) {
+          await this.wallet.deductCoins(payment.userId, recoverable, "REFUND", `refund:${paymentId}`, tx);
         }
+        logger.warn("Payment refunded", {
+          paymentId,
+          refundAmount,
+          refundId: refund.refundId,
+          coinsRecovered: recoverable,
+          coinsShort: refundCoins - recoverable,
+        });
       });
-
-      logger.warn("Payment refunded", { paymentId, refundAmount, refundId: refund.refundId });
     }
 
     return refund;
   }
 
   private async seedDefaultPackages() {
-    const promises = DEFAULT_PACKAGES.map((pkg, index) =>
-      this.prisma.coinPackage.create({
-        data: {
-          name: pkg.name,
-          coins: pkg.coins,
-          price: pkg.price,
-          currency: pkg.currency,
-          playProductId: `coins_${pkg.coins}`,
-          sortOrder: index,
-          active: true,
-        },
-      }),
-    );
-    return Promise.all(promises);
+    const results = [];
+    for (let i = 0; i < DEFAULT_PACKAGES.length; i++) {
+      const pkg = DEFAULT_PACKAGES[i];
+      const playProductId = `coins_${pkg.coins}`;
+      results.push(
+        await this.prisma.coinPackage.upsert({
+          where: { playProductId },
+          update: {},
+          create: {
+            name: pkg.name,
+            coins: pkg.coins,
+            price: pkg.price,
+            currency: pkg.currency,
+            playProductId,
+            sortOrder: i,
+            active: true,
+          },
+        }),
+      );
+    }
+    return results;
   }
 
   /**
@@ -478,7 +661,6 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
             },
           });
         } catch (e) {
-          // A concurrent call for the same token won the race; let it finish.
           if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
             return { status: "PENDING" as const, coins: 0 };
           }
@@ -486,23 +668,18 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
-      const reference = `payment:${payment.id}`;
-      const alreadyCredited = await this.prisma.coinTransaction.findFirst({ where: { reference } });
-      if (!alreadyCredited) {
-        await this.wallet.addCoins(userId, payment.coins, "PURCHASE", reference);
+      const { credited, payment: updated } = await this.markPaymentSucceededAndCredit(payment.id, purchase.orderId ?? undefined);
+      if (updated) payment = updated;
+      if (credited) {
+        logger.log("Google Play purchase credited", { paymentId: payment.id, userId, productId });
+        this.gateway.server.to(userId).emit(RealtimeEvent.PaymentSucceeded, {
+          paymentId: payment.id,
+          amount: payment.amount,
+          currency: payment.currency,
+          coins: payment.coins,
+        });
+        await this.autoModeration.checkUserRisk(userId);
       }
-      payment = await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: { status: "SUCCEEDED", verifiedAt: new Date() },
-      });
-      logger.log("Google Play purchase credited", { paymentId: payment.id, userId, productId });
-      this.gateway.server.to(userId).emit(RealtimeEvent.PaymentSucceeded, {
-        paymentId: payment.id,
-        amount: payment.amount,
-        currency: payment.currency,
-        coins: payment.coins,
-      });
-      await this.autoModeration.checkUserRisk(userId);
     }
 
     // Consume so the same coin pack can be bought again. Failure is not fatal:
@@ -520,13 +697,19 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
    * screen to Google (required within 24 hours). No-op for other payments.
    */
   private async reportExternalTransaction(paymentId: string) {
-    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { user: { select: { country: true } } },
+    });
     if (!payment?.externalTransactionToken || payment.googleReportedAt || payment.status !== "SUCCEEDED") return;
     if (!this.googlePlay.configured) {
       logger.error(`Cannot report user choice billing payment ${paymentId}: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set`);
       return;
     }
 
+    const defaultRegion = this.configService.get<string>("payments.googlePlay.defaultRegionCode", "IN");
+    const userCountry = payment.user?.country?.trim().toUpperCase();
+    const regionCode = userCountry && /^[A-Z]{2}$/.test(userCountry) ? userCountry : defaultRegion;
     const taxPercent = this.configService.get<number>("payments.googlePlay.taxPercent", 18);
     const totalMicros = payment.amount * 1_000_000;
     const preTaxMicros = Math.round((totalMicros * 100) / (100 + taxPercent));
@@ -538,36 +721,32 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         currency: payment.currency,
         preTaxMicros: BigInt(preTaxMicros),
         taxMicros: BigInt(totalMicros - preTaxMicros),
-        regionCode: "IN",
+        regionCode,
       });
     } catch (e) {
-      // 409 means Google already has this transaction ID from an earlier attempt.
       if (!(e instanceof GooglePlayApiError && e.status === 409)) {
         logger.warn(`External transaction report failed for ${paymentId}; will retry`);
         return;
       }
     }
     await this.prisma.payment.update({ where: { id: paymentId }, data: { googleReportedAt: new Date() } });
-    logger.log("External transaction reported to Google Play", { paymentId });
+    logger.log("External transaction reported to Google Play", { paymentId, regionCode });
   }
 
-  /**
-   * Takes back coins for Google Play purchases that were refunded or charged
-   * back. Only what is still in the wallet can be recovered; the user's risk
-   * is re-evaluated so repeat chargeback abuse gets flagged.
-   */
-  private async processVoidedGooglePlayPurchases() {
-    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const voided = await this.googlePlay.listVoidedPurchases(since);
-    for (const v of voided) {
-      const payment = await this.prisma.payment.findUnique({ where: { idempotencyKey: `gplay_${v.purchaseToken}` } });
-      if (!payment || payment.status !== "SUCCEEDED") continue;
+  private async voidGooglePlayToken(purchaseToken: string) {
+    const payment = await this.prisma.payment.findUnique({ where: { idempotencyKey: `gplay_${purchaseToken}` } });
+    if (!payment || payment.status !== "SUCCEEDED") return;
 
-      await this.prisma.payment.update({ where: { id: payment.id }, data: { status: "REFUNDED" } });
-      const wallet = await this.prisma.wallet.findUnique({ where: { userId: payment.userId } });
+    const voided = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.payment.updateMany({
+        where: { id: payment.id, status: "SUCCEEDED" },
+        data: { status: "REFUNDED" },
+      });
+      if (claim.count === 0) return false;
+      const wallet = await tx.wallet.findUnique({ where: { userId: payment.userId } });
       const recoverable = Math.min(payment.coins, wallet?.balance ?? 0);
       if (recoverable > 0) {
-        await this.wallet.deductCoins(payment.userId, recoverable, "REFUND", `refund:${payment.id}`);
+        await this.wallet.deductCoins(payment.userId, recoverable, "REFUND", `refund:${payment.id}`, tx);
       }
       logger.warn("Google Play purchase voided", {
         paymentId: payment.id,
@@ -575,7 +754,23 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         coinsRecovered: recoverable,
         coinsShort: payment.coins - recoverable,
       });
+      return true;
+    });
+    if (voided) {
       await this.autoModeration.checkUserRisk(payment.userId);
+    }
+  }
+
+  /**
+   * Takes back coins for Google Play purchases that were refunded or charged
+   * back. Safe across multiple instances because voidGooglePlayToken claims
+   * the payment atomically inside a transaction.
+   */
+  private async processVoidedGooglePlayPurchases() {
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const voided = await this.googlePlay.listVoidedPurchases(since);
+    for (const v of voided) {
+      await this.voidGooglePlayToken(v.purchaseToken);
     }
   }
 

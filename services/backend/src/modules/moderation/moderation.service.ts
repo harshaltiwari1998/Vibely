@@ -193,8 +193,10 @@ export class ModerationService {
 
   private async endActiveSessions(userId: string) {
     try {
+      await this.prisma.userSession.deleteMany({ where: { userId } });
       if (this.gateway) {
         this.gateway.server.to(userId).emit(RealtimeEvent.UserOffline, { userId, at: new Date().toISOString() });
+        this.gateway.server.in(userId).disconnectSockets(true);
       }
     } catch {
       // ignore socket errors

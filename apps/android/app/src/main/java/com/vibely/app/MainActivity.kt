@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.navigation.compose.rememberNavController
@@ -55,9 +56,9 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
 fun VibelyApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val navController = rememberNavController()
-    val apiService = ApiClient.getClient(context)
-    val tokenManager = TokenManager(context.applicationContext)
-    val authViewModel = AuthViewModel(apiService, tokenManager)
+    val apiService = remember(context) { ApiClient.getClient(context) }
+    val tokenManager = remember(context) { TokenManager(context.applicationContext) }
+    val authViewModel = remember(apiService, tokenManager) { AuthViewModel(apiService, tokenManager) }
 
     // Screens don't handle window insets individually; pad once here so nothing
     // draws under the status/navigation bars or the keyboard. The bar areas

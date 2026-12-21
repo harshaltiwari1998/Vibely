@@ -2,10 +2,18 @@ import { forwardRef, Inject, Injectable, NotFoundException, BadRequestException,
 import { PrismaService } from "../../database/prisma.service";
 import { RealtimeGateway } from "../../realtime/realtime.gateway";
 import { RealtimeEvent } from "@vibely/types";
-import { TransactionType } from "@prisma/client";
+import { Prisma, TransactionType } from "@prisma/client";
 import { createLogger } from "@vibely/shared";
 
 const logger = createLogger("WalletService");
+
+type DbClient = PrismaService | Prisma.TransactionClient;
+
+function assertPositiveInteger(amount: number, label = "Amount") {
+  if (!Number.isInteger(amount) || amount <= 0) {
+    throw new BadRequestException(`${label} must be a positive integer`);
+  }
+}
 
 @Injectable()
 export class WalletService {
@@ -32,30 +40,32 @@ export class WalletService {
     return { beans: wallet.beans };
   }
 
-  async addBeans(userId: string, amount: number) {
-    if (amount <= 0) {
+  async addBeans(userId: string, amount: number, tx?: Prisma.TransactionClient) {
+    if (amount === 0) {
       return this.getBeans(userId);
     }
-    await this.ensureWallet(userId);
-    const updated = await this.prisma.wallet.update({
+    assertPositiveInteger(amount, "Beans amount");
+    const db: DbClient = tx ?? this.prisma;
+    await this.ensureWallet(userId, db);
+    const updated = await db.wallet.update({
       where: { userId },
       data: { beans: { increment: amount } },
     });
     return { beans: updated.beans };
   }
 
-  async deductBeans(userId: string, amount: number) {
-    if (amount <= 0) {
-      throw new BadRequestException("Amount must be positive");
-    }
-    const wallet = await this.ensureWallet(userId);
-    if (wallet.beans < amount) {
-      throw new BadRequestException("Insufficient beans");
-    }
-    const updated = await this.prisma.wallet.update({
-      where: { userId },
+  async deductBeans(userId: string, amount: number, tx?: Prisma.TransactionClient) {
+    assertPositiveInteger(amount, "Beans amount");
+    const db: DbClient = tx ?? this.prisma;
+    await this.ensureWallet(userId, db);
+    const res = await db.wallet.updateMany({
+      where: { userId, beans: { gte: amount } },
       data: { beans: { decrement: amount } },
     });
+    if (res.count === 0) {
+      throw new BadRequestException("Insufficient beans");
+    }
+    const updated = await db.wallet.findUniqueOrThrow({ where: { userId } });
     return { beans: updated.beans };
   }
 
@@ -68,22 +78,24 @@ export class WalletService {
     return { items: transactions, total: transactions.length };
   }
 
-  async addCoins(userId: string, amount: number, type: TransactionType = "PURCHASE", reference?: string) {
-    if (amount <= 0) {
-      throw new BadRequestException("Amount must be positive");
-    }
+  async addCoins(
+    userId: string,
+    amount: number,
+    type: TransactionType = "PURCHASE",
+    reference?: string,
+    tx?: Prisma.TransactionClient,
+  ) {
+    assertPositiveInteger(amount);
 
-    const wallet = await this.ensureWallet(userId);
-    const balanceBefore = wallet.balance;
-    const balanceAfter = balanceBefore + amount;
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.wallet.update({
+    const run = async (db: Prisma.TransactionClient) => {
+      await this.ensureWallet(userId, db);
+      const updated = await db.wallet.update({
         where: { userId },
         data: { balance: { increment: amount } },
       });
+      const balanceBefore = updated.balance - amount;
 
-      const transaction = await tx.coinTransaction.create({
+      const transaction = await db.coinTransaction.create({
         data: {
           userId,
           type,
@@ -95,36 +107,40 @@ export class WalletService {
       });
 
       return { wallet: updated, transaction };
-    });
+    };
 
+    const result = tx ? await run(tx) : await this.prisma.$transaction(run);
     logger.info("Coins added", { userId, amount, balanceAfter: result.wallet.balance });
     return result;
   }
 
-  async deductCoins(userId: string, amount: number, type: TransactionType = "GIFT_SENT", reference?: string) {
-    if (amount <= 0) {
-      throw new BadRequestException("Amount must be positive");
-    }
+  async deductCoins(
+    userId: string,
+    amount: number,
+    type: TransactionType = "GIFT_SENT",
+    reference?: string,
+    tx?: Prisma.TransactionClient,
+  ) {
+    assertPositiveInteger(amount);
 
-    const wallet = await this.prisma.wallet.findUnique({
-      where: { userId },
-    });
-    if (!wallet) {
-      throw new NotFoundException("Wallet not found");
-    }
+    const run = async (db: Prisma.TransactionClient) => {
+      const existing = await db.wallet.findUnique({ where: { userId } });
+      if (!existing) {
+        throw new NotFoundException("Wallet not found");
+      }
 
-    const balanceBefore = wallet.balance;
-    if (balanceBefore < amount) {
-      throw new BadRequestException("Insufficient balance");
-    }
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.wallet.update({
-        where: { userId },
+      const res = await db.wallet.updateMany({
+        where: { userId, balance: { gte: amount } },
         data: { balance: { decrement: amount } },
       });
+      if (res.count === 0) {
+        throw new BadRequestException("Insufficient balance");
+      }
 
-      const transaction = await tx.coinTransaction.create({
+      const updated = await db.wallet.findUniqueOrThrow({ where: { userId } });
+      const balanceBefore = updated.balance + amount;
+
+      const transaction = await db.coinTransaction.create({
         data: {
           userId,
           type,
@@ -136,8 +152,9 @@ export class WalletService {
       });
 
       return { wallet: updated, transaction };
-    });
+    };
 
+    const result = tx ? await run(tx) : await this.prisma.$transaction(run);
     logger.info("Coins deducted", { userId, amount, balanceAfter: result.wallet.balance });
     return result;
   }
@@ -146,28 +163,25 @@ export class WalletService {
     if (senderId === receiverId) {
       throw new BadRequestException("Cannot send gift to yourself");
     }
-    if (amount <= 0) {
-      throw new BadRequestException("Gift amount must be positive");
-    }
-
-    const receiverWallet = await this.ensureWallet(receiverId);
+    assertPositiveInteger(amount, "Gift amount");
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const senderWallet = await tx.wallet.findUnique({
-        where: { userId: senderId },
-      });
-      if (!senderWallet) {
+      await this.ensureWallet(receiverId, tx);
+
+      const senderExists = await tx.wallet.findUnique({ where: { userId: senderId } });
+      if (!senderExists) {
         throw new NotFoundException("Sender wallet not found");
       }
-      if (senderWallet.balance < amount) {
+
+      const debited = await tx.wallet.updateMany({
+        where: { userId: senderId, balance: { gte: amount } },
+        data: { balance: { decrement: amount } },
+      });
+      if (debited.count === 0) {
         throw new BadRequestException("Insufficient balance");
       }
 
-      const updatedSender = await tx.wallet.update({
-        where: { userId: senderId },
-        data: { balance: { decrement: amount } },
-      });
-
+      const updatedSender = await tx.wallet.findUniqueOrThrow({ where: { userId: senderId } });
       const updatedReceiver = await tx.wallet.update({
         where: { userId: receiverId },
         data: { balance: { increment: amount } },
@@ -178,7 +192,7 @@ export class WalletService {
           userId: senderId,
           type: "GIFT_SENT",
           amount: -amount,
-          balanceBefore: senderWallet.balance,
+          balanceBefore: updatedSender.balance + amount,
           balanceAfter: updatedSender.balance,
           reference: giftId,
         },
@@ -189,7 +203,7 @@ export class WalletService {
           userId: receiverId,
           type: "GIFT_RECEIVED",
           amount,
-          balanceBefore: receiverWallet.balance,
+          balanceBefore: updatedReceiver.balance - amount,
           balanceAfter: updatedReceiver.balance,
           reference: giftId,
         },
@@ -203,15 +217,31 @@ export class WalletService {
   }
 
   async adminAdjust(userId: string, amount: number, reason: string) {
-    const wallet = await this.ensureWallet(userId);
-    const balanceBefore = wallet.balance;
-    const balanceAfter = balanceBefore + amount;
+    if (!Number.isInteger(amount) || amount === 0) {
+      throw new BadRequestException("Adjustment amount must be a non-zero integer");
+    }
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.wallet.update({
-        where: { userId },
-        data: { balance: balanceAfter },
-      });
+      await this.ensureWallet(userId, tx);
+
+      if (amount < 0) {
+        const dec = Math.abs(amount);
+        const res = await tx.wallet.updateMany({
+          where: { userId, balance: { gte: dec } },
+          data: { balance: { decrement: dec } },
+        });
+        if (res.count === 0) {
+          throw new BadRequestException("Insufficient balance for negative adjustment");
+        }
+      } else {
+        await tx.wallet.update({
+          where: { userId },
+          data: { balance: { increment: amount } },
+        });
+      }
+
+      const updated = await tx.wallet.findUniqueOrThrow({ where: { userId } });
+      const balanceBefore = updated.balance - amount;
 
       const transaction = await tx.coinTransaction.create({
         data: {
@@ -219,7 +249,7 @@ export class WalletService {
           type: "ADMIN_ADJUSTMENT",
           amount,
           balanceBefore,
-          balanceAfter,
+          balanceAfter: updated.balance,
           reference: reason,
         },
       });
@@ -231,15 +261,11 @@ export class WalletService {
     return result;
   }
 
-  private async ensureWallet(userId: string) {
-    let wallet = await this.prisma.wallet.findUnique({
+  private async ensureWallet(userId: string, db: DbClient = this.prisma) {
+    return db.wallet.upsert({
       where: { userId },
+      create: { userId, balance: 0 },
+      update: {},
     });
-    if (!wallet) {
-      wallet = await this.prisma.wallet.create({
-        data: { userId, balance: 0 },
-      });
-    }
-    return wallet;
   }
 }

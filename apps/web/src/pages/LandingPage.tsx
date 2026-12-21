@@ -53,9 +53,13 @@ export function LandingPage() {
           </Link>
         </div>
       </form>
-      <button className="btn mt-4 bg-white/20 hover:bg-white/30" onClick={() => navigate("/home")}>
-        Enter as guest (demo)
-      </button>
+      <footer className="mt-6 flex flex-wrap justify-center gap-4 text-xs text-white/80">
+        <Link to="/terms" className="underline hover:text-white">Terms</Link>
+        <Link to="/privacy" className="underline hover:text-white">Privacy</Link>
+        <Link to="/child-safety" className="underline hover:text-white">Child Safety</Link>
+        <Link to="/refund" className="underline hover:text-white">Refund Policy</Link>
+        <Link to="/delete-account" className="underline hover:text-white">Delete Account</Link>
+      </footer>
     </div>
   );
 }

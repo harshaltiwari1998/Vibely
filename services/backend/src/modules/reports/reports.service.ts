@@ -46,16 +46,7 @@ export class ReportsService {
 
     logger.info("Report created", { reportId: report.id, reporterId, targetUserId: dto.targetUserId, reason: dto.reason });
 
-    const recipientSocketId = await this.gateway?.["presence"].getSocketId(dto.targetUserId);
-    if (recipientSocketId && this.gateway) {
-      this.gateway.server.to(recipientSocketId).emit(RealtimeEvent.NotificationCreated, {
-        notificationId: `report-${report.id}`,
-        type: "REPORT_UPDATE",
-        title: "You have been reported",
-        body: `A report has been filed against you for: ${dto.reason}`,
-      });
-    }
-
+    // Never notify the reported user upon report creation to prevent retaliation.
     await this.autoModeration.checkReportVolume(dto.targetUserId);
 
     return report;

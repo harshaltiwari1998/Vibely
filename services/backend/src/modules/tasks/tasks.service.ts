@@ -103,8 +103,21 @@ export class TasksService {
       throw new BadRequestException("Task already claimed");
     }
 
-    await this.prisma.taskClaim.create({ data: { userId, taskType: type } });
-    const result = await this.wallet.addCoins(userId, def.reward, "BONUS", `task:${type}`);
+    const now = new Date();
+    const dayKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}`;
+    const claimKey = type === "DAILY_CHECKIN" ? `DAILY_CHECKIN:${dayKey}` : type;
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      try {
+        await tx.taskClaim.create({ data: { userId, taskType: type, claimKey } });
+      } catch (err: any) {
+        if (err?.code === "P2002") {
+          throw new BadRequestException("Task already claimed");
+        }
+        throw err;
+      }
+      return this.wallet.addCoins(userId, def.reward, "BONUS", `task:${claimKey}`, tx);
+    });
     await this.levels.awardXp(userId, 10);
 
     return { type, reward: def.reward, balance: result.wallet.balance };

@@ -95,28 +95,8 @@ fun WalletScreen(viewModel: WalletViewModel) {
                 Text("$balanceText 💎", color = Color.White, fontWeight = FontWeight.Black, fontSize = 24.sp)
             }
         }
-        Row(modifier = Modifier.fillMaxWidth().background(Color.White)) {
-            Text("Google", color = if (!recommendTab) Color(0xFF9350F5) else Color(0xFFB9AFC2), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f).clickable { recommendTab = false }.background(if (!recommendTab) Color(0xFFEFE3FB) else Color.Transparent).padding(vertical = 18.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text("Recommend", color = if (recommendTab) Color(0xFF9350F5) else Color(0xFFB9AFC2), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f).clickable { recommendTab = true }.padding(vertical = 18.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFA855F7)).clickable { Toast.makeText(context, "Opening recharge activity rewards…", Toast.LENGTH_SHORT).show() }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Recharge Activity Rewards", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("›", color = Color.White, fontSize = 22.sp)
-            }
-            Row(modifier = Modifier.padding(top = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("Ride", "180000", "6000", "Headwear", "Ride").forEach { label ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEFE3FB)))
-                        Text(label, fontSize = 11.sp, color = Color(0xFF3C3A3C), modifier = Modifier.padding(top = 4.dp))
-                    }
-                }
-            }
-            Row(modifier = Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("India ▾", color = Color(0xFF3C3A3C), modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Color.White).clickable { Toast.makeText(context, "Select country/region…", Toast.LENGTH_SHORT).show() }.padding(horizontal = 16.dp, vertical = 12.dp))
-                Text("💳 all wallet", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFFFFE7E7)).clickable { Toast.makeText(context, "Opening payment methods…", Toast.LENGTH_SHORT).show() }.padding(horizontal = 16.dp, vertical = 12.dp))
-            }
-            Text("Weekly Special Offers", color = Color(0xFF111827), fontWeight = FontWeight.Black, fontSize = 20.sp, modifier = Modifier.padding(top = 22.dp))
+            Text("Buy diamonds", color = Color(0xFF111827), fontWeight = FontWeight.Black, fontSize = 20.sp)
             when (val state = packsState) {
                 is UiState.Loading -> Text("Loading packs…", color = Color(0xFF9CA3AF), modifier = Modifier.padding(top = 12.dp))
                 is UiState.Error -> Text(

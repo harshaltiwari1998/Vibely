@@ -113,7 +113,7 @@ export class CallsService {
       data: { joinedAt: new Date() },
     });
 
-    this.gateway.server.emit(RealtimeEvent.CallReady, { callId });
+    this.gateway.server.to(call.initiatorId).to(call.receiverId).emit(RealtimeEvent.CallReady, { callId });
     return updated;
   }
 
@@ -122,12 +122,20 @@ export class CallsService {
       where: { id: callId },
     });
     if (!call) throw new NotFoundException("Call not found");
+    if (call.initiatorId !== userId && call.receiverId !== userId) {
+      throw new ForbiddenException("Not a participant in this call");
+    }
 
     const endedAt = new Date();
-    const durationSeconds = Math.floor((endedAt.getTime() - call.startedAt.getTime()) / 1000);
+    const wasActive = call.status === "ACTIVE";
+    const durationSeconds = wasActive
+      ? Math.max(0, Math.floor((endedAt.getTime() - call.startedAt.getTime()) / 1000))
+      : 0;
 
-    const updated = await this.prisma.call.update({
-      where: { id: callId },
+    // Atomically claim the transition to ENDED so concurrent/replayed calls
+    // cannot double-bill the caller, double-grant beans, or double-award XP.
+    const claimed = await this.prisma.call.updateMany({
+      where: { id: callId, status: { in: ["INITIATED", "RINGING", "ACTIVE"] } },
       data: {
         status: "ENDED",
         endedAt,
@@ -135,29 +143,28 @@ export class CallsService {
         endReason: reason ?? "ended",
       },
     });
+    if (claimed.count === 0) {
+      return this.prisma.call.findUniqueOrThrow({ where: { id: callId } });
+    }
+
+    const updated = await this.prisma.call.findUniqueOrThrow({ where: { id: callId } });
 
     await this.prisma.callParticipant.updateMany({
       where: { callId, userId, leftAt: null },
       data: { leftAt: endedAt },
     });
 
-    if (durationSeconds >= MIN_XP_CALL_DURATION_SECONDS) {
+    if (wasActive && durationSeconds >= MIN_XP_CALL_DURATION_SECONDS) {
       await Promise.all([this.levels.awardXp(call.initiatorId, 15), this.levels.awardXp(call.receiverId, 15)]);
     }
 
     // Random-match calls already cost a flat fee to start (see matching.service.ts);
-    // only bill per-minute for direct calls placed against someone's chat price.
-    if (!call.matchId && durationSeconds >= MIN_XP_CALL_DURATION_SECONDS) {
+    // only bill per-minute for direct calls that were actually accepted.
+    if (wasActive && !call.matchId && durationSeconds >= MIN_XP_CALL_DURATION_SECONDS) {
       await this.billDirectCall(call.initiatorId, call.receiverId, callId, durationSeconds);
     }
 
-    const otherUserId = call.initiatorId === userId ? call.receiverId : call.initiatorId;
-    this.gateway.server.to(otherUserId).emit(RealtimeEvent.CallEnded, {
-      callId,
-      durationSeconds,
-      reason,
-    });
-    this.gateway.server.emit(RealtimeEvent.CallEnded, {
+    this.gateway.server.to(call.initiatorId).to(call.receiverId).emit(RealtimeEvent.CallEnded, {
       callId,
       durationSeconds,
       reason,
@@ -174,14 +181,16 @@ export class CallsService {
     const minutesBilled = Math.ceil(durationSeconds / 60);
     const nominalCost = minutesBilled * callee.chatPricePerMinute;
 
-    const callerWallet = await this.prisma.wallet.findUnique({ where: { userId: callerId } });
-    const chargeAmount = Math.min(nominalCost, callerWallet?.balance ?? 0);
-    if (chargeAmount <= 0) return;
+    await this.prisma.$transaction(async (tx) => {
+      const callerWallet = await tx.wallet.findUnique({ where: { userId: callerId } });
+      const chargeAmount = Math.min(nominalCost, callerWallet?.balance ?? 0);
+      if (chargeAmount <= 0) return;
 
-    await this.wallet.deductCoins(callerId, chargeAmount, "CALL_CHARGE", callId);
-    await this.wallet.addBeans(calleeId, chargeAmount);
+      await this.wallet.deductCoins(callerId, chargeAmount, "CALL_CHARGE", `call:${callId}`, tx);
+      await this.wallet.addBeans(calleeId, chargeAmount, tx);
 
-    logger.info("Direct call billed", { callId, callerId, calleeId, chargeAmount, nominalCost });
+      logger.info("Direct call billed", { callId, callerId, calleeId, chargeAmount, nominalCost });
+    });
   }
 
   async rejectCall(callId: string, userId: string) {
@@ -189,12 +198,16 @@ export class CallsService {
       where: { id: callId },
     });
     if (!call) throw new NotFoundException("Call not found");
-    if (call.status !== "RINGING") throw new BadRequestException("Call not ringing");
-
-    const updated = await this.prisma.call.update({
-      where: { id: callId },
+    if (call.initiatorId !== userId && call.receiverId !== userId) {
+      throw new ForbiddenException("Not a participant in this call");
+    }
+    const claimed = await this.prisma.call.updateMany({
+      where: { id: callId, status: "RINGING" },
       data: { status: "REJECTED", endedAt: new Date() },
     });
+    if (claimed.count === 0) throw new BadRequestException("Call not ringing");
+
+    const updated = await this.prisma.call.findUniqueOrThrow({ where: { id: callId } });
 
     const otherUserId = call.initiatorId === userId ? call.receiverId : call.initiatorId;
     this.gateway.server.to(otherUserId).emit(RealtimeEvent.CallEnded, {
@@ -206,18 +219,22 @@ export class CallsService {
     return updated;
   }
 
-  async failCall(callId: string, reason?: string) {
+  async failCall(callId: string, reason?: string, requesterId?: string) {
     const call = await this.prisma.call.findUnique({
       where: { id: callId },
     });
     if (!call) return;
+    if (requesterId && call.initiatorId !== requesterId && call.receiverId !== requesterId) {
+      throw new ForbiddenException("Not a participant in this call");
+    }
 
-    await this.prisma.call.update({
-      where: { id: callId },
+    const claimed = await this.prisma.call.updateMany({
+      where: { id: callId, status: { in: ["INITIATED", "RINGING", "ACTIVE"] } },
       data: { status: "FAILED", endedAt: new Date(), endReason: reason ?? "failed" },
     });
+    if (claimed.count === 0) return;
 
-    this.gateway.server.emit(RealtimeEvent.CallFailed, { callId, reason });
+    this.gateway.server.to(call.initiatorId).to(call.receiverId).emit(RealtimeEvent.CallFailed, { callId, reason });
   }
 
   async listHistory(userId: string) {
@@ -251,7 +268,7 @@ export class CallsService {
     return { items: calls, total: calls.length };
   }
 
-  async getCall(callId: string) {
+  async getCall(callId: string, requesterId?: string) {
     const call = await this.prisma.call.findUnique({
       where: { id: callId },
       include: {
@@ -260,6 +277,9 @@ export class CallsService {
       },
     });
     if (!call) throw new NotFoundException("Call not found");
+    if (requesterId && call.initiatorId !== requesterId && call.receiverId !== requesterId) {
+      throw new ForbiddenException("Not a participant in this call");
+    }
     return call;
   }
 }

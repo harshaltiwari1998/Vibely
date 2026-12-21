@@ -27,6 +27,7 @@
     "bcryptjs": "^2.4.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "helmet": "^9.0.0",
     "ioredis": "^5.3.2",
     "livekit-server-sdk": "^2.9.2",
     "passport-jwt": "^4.0.1",

@@ -56,7 +56,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       return;
     }
     const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
-    if (!user || user.status === "BANNED" || user.status === "SUSPENDED") {
+    if (!user || user.status === "BANNED" || user.status === "SUSPENDED" || user.status === "DELETED") {
       client.disconnect(true);
       return;
     }
@@ -88,16 +88,19 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   @SubscribeMessage(RealtimeEvent.UserOnline)
-  handleUserOnline(@ConnectedSocket() client: Socket, @MessageBody() _payload: { userId: string }): void {
-    void client;
-    void this.presence.markOnline(_payload.userId, client.id);
-    this.server.emit(RealtimeEvent.UserOnline, { userId: _payload.userId });
+  handleUserOnline(@ConnectedSocket() client: Socket): void {
+    const userId = client.data?.userId as string | undefined;
+    if (!userId) return;
+    void this.presence.markOnline(userId, client.id);
+    this.server.emit(RealtimeEvent.UserOnline, { userId });
   }
 
   @SubscribeMessage(RealtimeEvent.UserOffline)
-  handleUserOffline(@MessageBody() _payload: { userId: string }): void {
-    void this.presence.markOffline(_payload.userId);
-    this.server.emit(RealtimeEvent.UserOffline, { userId: _payload.userId });
+  handleUserOffline(@ConnectedSocket() client: Socket): void {
+    const userId = client.data?.userId as string | undefined;
+    if (!userId) return;
+    void this.presence.markOffline(userId);
+    this.server.emit(RealtimeEvent.UserOffline, { userId });
   }
 
   @SubscribeMessage("ping")

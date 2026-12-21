@@ -45,7 +45,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       return;
     }
     const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
-    if (!user || user.status === "BANNED" || user.status === "SUSPENDED") {
+    if (!user || user.status === "BANNED" || user.status === "SUSPENDED" || user.status === "DELETED") {
       client.disconnect(true);
       return;
     }
@@ -100,6 +100,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
       where: { id: payload.callId },
     });
     if (!call) return;
+    if (call.initiatorId !== userId && call.receiverId !== userId) return;
     const otherUserId = call.initiatorId === userId ? call.receiverId : call.initiatorId;
     this.server.to(otherUserId).emit(RealtimeEvent.CallReady, payload);
   }
@@ -120,7 +121,7 @@ export class SignalingGateway implements OnGatewayConnection, OnGatewayDisconnec
     const userId = client.data?.userId;
     if (!userId) return;
     try {
-      await this.calls.failCall(payload.callId, payload.reason);
+      await this.calls.failCall(payload.callId, payload.reason, userId);
     } catch {
       // ignore
     }

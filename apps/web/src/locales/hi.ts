@@ -38,7 +38,7 @@ export default {
     send: "भेजें",
     noConversations: "कोई बातचीत नहीं।",
     selectConversation: "बातचीत चुनें",
-    typing: "किसी टाइप कर रहा है...",
+    typing: "कोई टाइप कर रहा है...",
     translated: "अनुवादित",
     original: "मूल",
     both: "दोनों",

@@ -1,6 +1,7 @@
 package com.vibely.app.ui.live
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +41,10 @@ import com.vibely.app.data.realtime.LiveSocketSession
 import com.vibely.app.data.remote.ApiClient
 import com.vibely.app.data.remote.ApiService
 import com.vibely.app.data.remote.dto.GiftResponse
+import com.vibely.app.ui.components.ReportBlockDialog
 import io.livekit.android.LiveKit
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.RemoteVideoTrack
@@ -53,6 +57,8 @@ fun LiveViewerScreen(api: ApiService, roomId: String, onEnded: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     var hostName by remember { mutableStateOf("") }
+    var hostId by remember { mutableStateOf("") }
+    var showSafetyDialog by remember { mutableStateOf(false) }
     var viewerCount by remember { mutableStateOf(0) }
     var messages by remember { mutableStateOf(listOf<LiveChatEntry>()) }
     var chatInput by remember { mutableStateOf("") }
@@ -79,10 +85,29 @@ fun LiveViewerScreen(api: ApiService, roomId: String, onEnded: () -> Unit) {
             }
             val session = resp.data
             hostName = session.room.host.username
+            hostId = session.room.host.id
 
             val room = LiveKit.create(appContext = context.applicationContext)
             liveKitRoom = room
+            // The host's video only exists once LiveKit has subscribed to it, which is after
+            // connect() returns, so listen for it rather than looking once.
+            var rendererReady = false
+            fun show(track: VideoTrack) {
+                val view = renderer ?: return
+                if (!rendererReady) {
+                    room.initVideoRenderer(view)
+                    rendererReady = true
+                }
+                track.addRenderer(view)
+            }
+            launch {
+                room.events.collect { event ->
+                    if (event is RoomEvent.TrackSubscribed) (event.track as? VideoTrack)?.let { show(it) }
+                }
+            }
             room.connect(url = session.livekitUrl, token = session.token)
+            room.remoteParticipants.values.flatMap { it.trackPublications.values }
+                .firstNotNullOfOrNull { it.track as? RemoteVideoTrack }?.let { show(it) }
 
             val tokenManager = TokenManager(context)
             val liveSocket = LiveSocketSession(ApiClient.socketBaseUrl(), tokenManager.getAccessToken().orEmpty(), roomId)
@@ -121,11 +146,6 @@ fun LiveViewerScreen(api: ApiService, roomId: String, onEnded: () -> Unit) {
                 factory = { ctx ->
                     TextureViewRenderer(ctx).also { view ->
                         renderer = view
-                        liveKitRoom?.let { room ->
-                            room.remoteParticipants.values.firstOrNull()?.trackPublications?.values
-                                ?.firstOrNull { it.track is RemoteVideoTrack }
-                                ?.track?.let { (it as? VideoTrack)?.addRenderer(view) }
-                        }
                     }
                 },
                 modifier = Modifier.fillMaxSize()
@@ -136,7 +156,14 @@ fun LiveViewerScreen(api: ApiService, roomId: String, onEnded: () -> Unit) {
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
             )
-            Text("@$hostName", color = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+            Text(
+                "@$hostName  ⚑",
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .clickable(enabled = hostId.isNotBlank()) { showSafetyDialog = true }
+            )
         }
 
         LazyColumn(modifier = Modifier.fillMaxWidth().height(160.dp).padding(top = 8.dp)) {
@@ -190,5 +217,16 @@ fun LiveViewerScreen(api: ApiService, roomId: String, onEnded: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showSafetyDialog && hostId.isNotBlank()) {
+        ReportBlockDialog(
+            api = api,
+            targetUserId = hostId,
+            targetType = "LIVE",
+            targetId = roomId,
+            onDismiss = { showSafetyDialog = false },
+            onBlocked = { onEnded() },
+        )
     }
 }

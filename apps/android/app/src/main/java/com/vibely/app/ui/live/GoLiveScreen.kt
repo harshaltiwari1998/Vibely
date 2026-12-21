@@ -93,6 +93,8 @@ fun GoLiveScreen(api: ApiService, onEnded: () -> Unit) {
                 room.localParticipant.setCameraEnabled(true)
                 room.localParticipant.setMicrophoneEnabled(true)
                 renderer?.let { r ->
+                    room.initVideoRenderer(r)
+                    r.setMirror(true)
                     room.localParticipant.getTrackPublication(Track.Source.CAMERA)
                         ?.track?.let { (it as? VideoTrack)?.addRenderer(r) }
                 }

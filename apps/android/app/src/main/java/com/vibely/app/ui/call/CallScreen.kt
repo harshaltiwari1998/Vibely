@@ -43,11 +43,16 @@ import org.webrtc.PeerConnection
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import com.vibely.app.data.remote.ApiService
+import com.vibely.app.ui.components.ReportBlockDialog
 import com.vibely.app.data.realtime.SocketManager
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
-fun CallScreen(callId: String, peerId: String, isInitiator: Boolean, onEnded: () -> Unit) {
+fun CallScreen(callId: String, peerId: String, isInitiator: Boolean, api: ApiService? = null, onEnded: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val permissions = rememberMultiplePermissionsState(
@@ -63,9 +68,16 @@ fun CallScreen(callId: String, peerId: String, isInitiator: Boolean, onEnded: ()
     var pendingRemoteTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var signalSocket by remember { mutableStateOf<Socket?>(null) }
     var defaultSocket by remember { mutableStateOf<Socket?>(null) }
+    var showSafetyDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
+            signalSocket?.off("call_offer")
+            signalSocket?.off("call_answer")
+            signalSocket?.off("ice_candidate")
+            signalSocket?.off("call_ready")
+            defaultSocket?.off("call_ended")
+            defaultSocket?.off("call_failed")
             pcClient.dispose()
             localRenderer?.release()
             remoteRenderer?.release()
@@ -139,10 +151,10 @@ fun CallScreen(callId: String, peerId: String, isInitiator: Boolean, onEnded: ()
         signalSock.on("call_offer") { args ->
             val data = args.getOrNull(0) as? JSONObject ?: return@on
             val sdpObj = data.optJSONObject("sdp") ?: return@on
-            val remoteSdp = SessionDescription(
-                SessionDescription.Type.fromCanonicalForm(sdpObj.optString("type")),
-                sdpObj.optString("sdp"),
-            )
+            val type = try { SessionDescription.Type.fromCanonicalForm(sdpObj.optString("type")) } catch (_: Exception) { return@on }
+            val sdpText = sdpObj.optString("sdp")
+            if (sdpText.isBlank()) return@on
+            val remoteSdp = SessionDescription(type, sdpText)
             scope.launch {
                 val answer = pcClient.createAnswer(remoteSdp)
                 val payload = JSONObject().apply {
@@ -159,10 +171,10 @@ fun CallScreen(callId: String, peerId: String, isInitiator: Boolean, onEnded: ()
         signalSock.on("call_answer") { args ->
             val data = args.getOrNull(0) as? JSONObject ?: return@on
             val sdpObj = data.optJSONObject("sdp") ?: return@on
-            val remoteSdp = SessionDescription(
-                SessionDescription.Type.fromCanonicalForm(sdpObj.optString("type")),
-                sdpObj.optString("sdp"),
-            )
+            val type = try { SessionDescription.Type.fromCanonicalForm(sdpObj.optString("type")) } catch (_: Exception) { return@on }
+            val sdpText = sdpObj.optString("sdp")
+            if (sdpText.isBlank()) return@on
+            val remoteSdp = SessionDescription(type, sdpText)
             pcClient.setRemoteDescription(remoteSdp)
         }
         signalSock.on("ice_candidate") { args ->
@@ -239,15 +251,34 @@ fun CallScreen(callId: String, peerId: String, isInitiator: Boolean, onEnded: ()
             }
         }
 
-        Text(
-            text = when (callState) {
-                "connected" -> "Connected"
-                "failed" -> "Call failed"
-                "reconnecting" -> "Reconnecting..."
-                else -> "Connecting..."
-            },
-            modifier = Modifier.padding(top = 12.dp),
-        )
+        if (!permissions.allPermissionsGranted) {
+            Text(
+                "Camera and microphone permissions are required for video calls.",
+                modifier = Modifier.padding(top = 12.dp),
+                color = Color(0xFFB91C1C),
+            )
+            Row(modifier = Modifier.padding(top = 8.dp)) {
+                Button(onClick = { permissions.launchMultiplePermissionRequest() }) {
+                    Text("Grant permissions")
+                }
+                Button(
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                    },
+                    modifier = Modifier.padding(start = 8.dp)
+                ) { Text("App settings") }
+            }
+        } else {
+            Text(
+                text = when (callState) {
+                    "connected" -> "Connected"
+                    "failed" -> "Call failed"
+                    "reconnecting" -> "Reconnecting..."
+                    else -> "Connecting..."
+                },
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
 
         Row(modifier = Modifier.padding(top = 12.dp)) {
             Button(onClick = {
@@ -257,15 +288,33 @@ fun CallScreen(callId: String, peerId: String, isInitiator: Boolean, onEnded: ()
             Button(onClick = {
                 camOff = !camOff
                 pcClient.muteVideo(camOff)
-            }, modifier = Modifier.padding(start = 8.dp)) { Text(if (camOff) "Camera on" else "Camera off") }
+            }, modifier = Modifier.padding(start = 8.dp)) { Text(if (camOff) "Cam on" else "Cam off") }
             Button(onClick = { pcClient.switchCamera() }, modifier = Modifier.padding(start = 8.dp)) {
-                Text("Switch camera")
+                Text("Flip")
+            }
+            if (api != null) {
+                Button(
+                    onClick = { showSafetyDialog = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6B7280)),
+                    modifier = Modifier.padding(start = 8.dp),
+                ) { Text("Report") }
             }
             Button(
                 onClick = { endCall() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
                 modifier = Modifier.padding(start = 8.dp),
-            ) { Text("End call") }
+            ) { Text("End") }
         }
+    }
+
+    if (showSafetyDialog && api != null) {
+        ReportBlockDialog(
+            api = api,
+            targetUserId = peerId,
+            targetType = "CALL",
+            targetId = callId,
+            onDismiss = { showSafetyDialog = false },
+            onBlocked = { endCall() },
+        )
     }
 }

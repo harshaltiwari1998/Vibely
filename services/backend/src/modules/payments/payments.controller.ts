@@ -30,7 +30,7 @@ export class PaymentsController {
   @UseGuards(JwtAuthGuard)
   create(
     @CurrentUser() user: { id: string },
-    @Body() body: { packageId?: string; playProductId?: string; idempotencyKey?: string; externalTransactionToken?: string },
+    @Body() body: { packageId?: string; playProductId?: string; idempotencyKey?: string; externalTransactionToken?: string; provider?: string },
   ) {
     return this.payments.createPayment(user.id, body);
   }
@@ -86,5 +86,24 @@ export class PaymentsController {
       throw new BadRequestException("Missing raw request body");
     }
     return this.payments.handleWebhook(rawBody, signature);
+  }
+
+  /** Public webhook endpoint Stripe calls directly (no auth) — configure this URL in the Stripe dashboard. */
+  @Post("webhook/stripe")
+  stripeWebhook(@Req() req: Request, @Headers("stripe-signature") signature: string) {
+    const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+    if (!rawBody) {
+      throw new BadRequestException("Missing raw request body");
+    }
+    return this.payments.handleStripeWebhook(rawBody, signature);
+  }
+
+  /** Public Google Play Real-Time Developer Notifications (Pub/Sub push) endpoint. */
+  @Post("webhook/google-play-rtdn")
+  googlePlayRtdn(
+    @Body() body: { message?: { data?: string } },
+    @Headers("x-rtdn-token") token?: string,
+  ) {
+    return this.payments.handleGooglePlayRtdn(body, token);
   }
 }

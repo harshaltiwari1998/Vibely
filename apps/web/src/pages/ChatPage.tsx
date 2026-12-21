@@ -35,7 +35,9 @@ export function ChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
   const accessToken = useAuthStore((s) => s.accessToken);
-  const wsUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:4000";
+  const wsUrl = ((import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:4000")
+    .replace(/\/+$/, "")
+    .replace(/\/api$/, "");
   const { t } = useLocalization();
 
   const translateMessage = useCallback(async (messageId: string, content: string) => {

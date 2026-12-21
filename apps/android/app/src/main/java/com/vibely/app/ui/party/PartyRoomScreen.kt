@@ -48,6 +48,9 @@ import com.vibely.app.data.realtime.PartySocketSession
 import com.vibely.app.data.remote.ApiClient
 import com.vibely.app.data.remote.ApiService
 import com.vibely.app.data.remote.dto.PartySeatResponse
+import com.vibely.app.ui.components.ReportBlockDialog
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import io.livekit.android.LiveKit
 import io.livekit.android.room.Room
 import kotlinx.coroutines.launch
@@ -67,19 +70,54 @@ fun PartyRoomScreen(api: ApiService, roomId: String, myUserId: String?, onEnded:
     var messages by remember { mutableStateOf(listOf<PartyChatEntry>()) }
     var chatInput by remember { mutableStateOf("") }
     var ended by remember { mutableStateOf(false) }
+    var showSafetyDialog by remember { mutableStateOf(false) }
     var micEnabled by remember { mutableStateOf(false) }
     var liveKitRoom by remember { mutableStateOf<Room?>(null) }
     var socketSession by remember { mutableStateOf<PartySocketSession?>(null) }
     var livekitUrl by remember { mutableStateOf("") }
 
     val mySeatIndex = seats.firstOrNull { it.userId == myUserId }?.seatIndex
+
+    /**
+     * Turns the mic on/off and returns the resulting state. LiveKit aborts the whole app with an
+     * AssertionError if recording starts without RECORD_AUDIO, so ask for the permission instead
+     * and stay muted until it is granted.
+     */
+    suspend fun setMic(room: Room?, on: Boolean): Boolean {
+        if (on && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            micPermission.launchPermissionRequest()
+            return false
+        }
+        return try {
+            room?.localParticipant?.setMicrophoneEnabled(on)
+            on && room != null
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    // The permission dialog was answered while seated: unmute now.
+    LaunchedEffect(micPermission.status.isGranted) {
+        if (micPermission.status.isGranted && mySeatIndex != null && !micEnabled) micEnabled = setMic(liveKitRoom, true)
+    }
     val isHost = myUserId != null && myUserId == hostId
 
+    /**
+     * Closes the socket and the LiveKit room exactly once. Leaving used to disconnect here and
+     * again when the screen was disposed, and the second disconnect crashed inside LiveKit
+     * ("MediaStreamTrack has been disposed").
+     */
+    fun closeConnections() {
+        val socket = socketSession
+        val room = liveKitRoom
+        socketSession = null
+        liveKitRoom = null
+        socket?.close()
+        room?.disconnect()
+    }
+
     DisposableEffect(roomId) {
-        onDispose {
-            socketSession?.close()
-            liveKitRoom?.disconnect()
-        }
+        onDispose { closeConnections() }
     }
 
     LaunchedEffect(roomId) {
@@ -101,8 +139,7 @@ fun PartyRoomScreen(api: ApiService, roomId: String, myUserId: String?, onEnded:
             liveKitRoom = room
             room.connect(url = session.livekitUrl, token = session.token)
             val startMic = session.seats.any { it.userId == myUserId }
-            room.localParticipant.setMicrophoneEnabled(startMic)
-            micEnabled = startMic
+            micEnabled = setMic(room, startMic)
 
             val tokenManager = TokenManager(context)
             val partySocket = PartySocketSession(ApiClient.socketBaseUrl(), tokenManager.getAccessToken().orEmpty(), roomId)
@@ -114,8 +151,7 @@ fun PartyRoomScreen(api: ApiService, roomId: String, myUserId: String?, onEnded:
                     val reconnected = LiveKit.create(appContext = context.applicationContext)
                     liveKitRoom = reconnected
                     reconnected.connect(url = livekitUrl, token = newToken)
-                    reconnected.localParticipant.setMicrophoneEnabled(true)
-                    micEnabled = true
+                    micEnabled = setMic(reconnected, true)
                 }
             }
             partySocket.onChatMessage = { entry -> messages = (messages + entry).takeLast(50) }
@@ -129,18 +165,17 @@ fun PartyRoomScreen(api: ApiService, roomId: String, myUserId: String?, onEnded:
 
     fun leaveRoom() {
         scope.launch {
+            // Disconnect before telling the server, so its room teardown can't race ours.
+            closeConnections()
             try { api.leaveParty(roomId) } catch (_: Exception) {}
-            socketSession?.close()
-            liveKitRoom?.disconnect()
             onEnded()
         }
     }
 
     fun endRoomAsHost() {
         scope.launch {
+            closeConnections()
             try { api.endParty(roomId) } catch (_: Exception) {}
-            socketSession?.close()
-            liveKitRoom?.disconnect()
             onEnded()
         }
     }
@@ -162,6 +197,7 @@ fun PartyRoomScreen(api: ApiService, roomId: String, myUserId: String?, onEnded:
             if (isHost) {
                 Text("End", color = Color(0xFFFF5B82), fontWeight = FontWeight.Bold, modifier = Modifier.clickable { endRoomAsHost() })
             } else {
+                Text("Report", color = Color(0xFFFFB4C8), fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 12.dp).clickable(enabled = hostId.isNotBlank()) { showSafetyDialog = true })
                 Text("Leave", color = Color(0xFFB9AFC2), fontWeight = FontWeight.Bold, modifier = Modifier.clickable { leaveRoom() })
             }
         }
@@ -184,7 +220,7 @@ fun PartyRoomScreen(api: ApiService, roomId: String, myUserId: String?, onEnded:
                                     socketSession?.takeSeat(index)
                                 } else if (occupant.userId == myUserId) {
                                     socketSession?.leaveSeat()
-                                    scope.launch { liveKitRoom?.localParticipant?.setMicrophoneEnabled(false) }
+                                    scope.launch { setMic(liveKitRoom, false) }
                                     micEnabled = false
                                 }
                             },
@@ -220,9 +256,11 @@ fun PartyRoomScreen(api: ApiService, roomId: String, myUserId: String?, onEnded:
                         .background(if (micEnabled) Color(0xFF22C55E) else Color(0xFF6B7280), CircleShape)
                         .clickable {
                             val next = !micEnabled
-                            scope.launch { liveKitRoom?.localParticipant?.setMicrophoneEnabled(next) }
-                            socketSession?.toggleMute(!next)
-                            micEnabled = next
+                            scope.launch {
+                                val on = setMic(liveKitRoom, next)
+                                micEnabled = on
+                                socketSession?.toggleMute(!on)
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -246,5 +284,16 @@ fun PartyRoomScreen(api: ApiService, roomId: String, myUserId: String?, onEnded:
                 modifier = Modifier.padding(start = 8.dp)
             ) { Text("Send") }
         }
+    }
+
+    if (showSafetyDialog && hostId.isNotBlank()) {
+        ReportBlockDialog(
+            api = api,
+            targetUserId = hostId,
+            targetType = "PARTY",
+            targetId = roomId,
+            onDismiss = { showSafetyDialog = false },
+            onBlocked = { leaveRoom() },
+        )
     }
 }

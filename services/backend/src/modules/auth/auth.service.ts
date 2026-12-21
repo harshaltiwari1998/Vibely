@@ -39,7 +39,7 @@ export class AuthService {
     }
 
     const age = ageFromDateOfBirth(dto.dateOfBirth);
-    if (age < SECURITY.MIN_AGE_YEARS) {
+    if (!Number.isFinite(age) || age < SECURITY.MIN_AGE_YEARS) {
       throw new BadRequestException(`You must be at least ${SECURITY.MIN_AGE_YEARS} years old`);
     }
     if (age > SECURITY.MAX_AGE_YEARS) {
@@ -136,6 +136,9 @@ export class AuthService {
 
     const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
     if (!user) throw new UnauthorizedException("Invalid refresh token");
+    if (user.status === "BANNED") throw new ForbiddenException("Account banned");
+    if (user.status === "SUSPENDED") throw new ForbiddenException("Account suspended");
+    if (user.status === "DELETED") throw new UnauthorizedException("Invalid refresh token");
 
     const tokens = this.issueTokens(user.id, user.email, user.role as Role);
     await this.prisma.userSession.update({
@@ -156,7 +159,8 @@ export class AuthService {
 
     const token = this.generateToken();
     await this.redis.set(`pwdreset:${token}`, user.id, 3600);
-    logger.info("Password reset URL generated", { url: `/reset-password?token=${token}` });
+    // Never log reset tokens or reset URLs containing tokens.
+    logger.info("Password reset token generated", { userId: user.id });
     return { success: true };
   }
 
@@ -201,6 +205,9 @@ export class AuthService {
       data: { emailVerified: true, verificationToken: null, verificationExpires: null },
     });
     await this.redis.del(`verify:${dto.token}`);
+    await this.referrals.rewardVerifiedReferral(userId).catch((err) => {
+      logger.warn("Failed to reward verified referral", { userId, error: err instanceof Error ? err.message : "unknown" });
+    });
     return { success: true };
   }
 

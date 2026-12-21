@@ -598,8 +598,10 @@ model TaskClaim {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   taskType  TaskType
+  claimKey  String?
   claimedAt DateTime @default(now())
 
+  @@unique([userId, claimKey])
   @@index([userId])
   @@index([taskType])
 }

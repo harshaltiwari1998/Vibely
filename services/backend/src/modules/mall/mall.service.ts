@@ -44,19 +44,29 @@ export class MallService {
       throw new NotFoundException("Item not found");
     }
 
-    const existing = await this.prisma.mallInventoryItem.findUnique({
-      where: { userId_itemId: { userId, itemId } },
-    });
-    if (existing) {
-      throw new BadRequestException("You already own this item");
-    }
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.mallInventoryItem.findUnique({
+        where: { userId_itemId: { userId, itemId } },
+      });
+      if (existing) {
+        throw new BadRequestException("You already own this item");
+      }
 
-    await this.wallet.deductCoins(userId, item.price, "MALL_PURCHASE", `mall:${itemId}`);
-    const owned = await this.prisma.mallInventoryItem.create({
-      data: { userId, itemId },
-      include: { item: true },
+      // Insert inventory first so the unique constraint blocks concurrent
+      // duplicate purchases cleanly before deducting coins.
+      const owned = await tx.mallInventoryItem.create({
+        data: { userId, itemId },
+        include: { item: true },
+      }).catch((err: any) => {
+        if (err?.code === "P2002") {
+          throw new BadRequestException("You already own this item");
+        }
+        throw err;
+      });
+
+      await this.wallet.deductCoins(userId, item.price, "MALL_PURCHASE", `mall:${itemId}`, tx);
+      return owned;
     });
-    return owned;
   }
 
   async equip(userId: string, itemId: string) {

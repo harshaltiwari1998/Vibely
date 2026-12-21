@@ -35,7 +35,7 @@ export class UsersService {
       include: { profile: true, preferences: true },
     });
     if (!user) throw new NotFoundException("User not found");
-    const { passwordHash, ...safe } = user;
+    const { passwordHash, verificationToken, verificationExpires, ...safe } = user;
     return safe;
   }
 
@@ -59,16 +59,16 @@ export class UsersService {
   }
 
   async list(query: { page?: number; limit?: number } = {}) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
     const [items, total] = await this.prisma.$transaction([
       this.prisma.user.findMany({
+        where: { status: { not: "DELETED" } },
         skip: (page - 1) * limit,
         take: limit,
         select: {
           id: true,
           username: true,
-          email: true,
           gender: true,
           country: true,
           language: true,
@@ -79,7 +79,7 @@ export class UsersService {
           profile: { select: { bio: true, interests: true, onlineStatus: true } },
         },
       }),
-      this.prisma.user.count(),
+      this.prisma.user.count({ where: { status: { not: "DELETED" } } }),
     ]);
     logger.debug("Listed users", { page, limit, total });
     return { items, total, page, limit };

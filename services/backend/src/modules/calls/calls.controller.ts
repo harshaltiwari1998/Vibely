@@ -34,7 +34,7 @@ export class CallsController {
   }
 
   @Get(":id")
-  get(@Param("id") callId: string) {
-    return this.calls.getCall(callId);
+  get(@CurrentUser() user: { id: string }, @Param("id") callId: string) {
+    return this.calls.getCall(callId, user.id);
   }
 }

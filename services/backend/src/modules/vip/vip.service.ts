@@ -78,30 +78,36 @@ export class VipService {
       throw new BadRequestException("Invalid VIP tier");
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { vipLevel: true, vipExpiresAt: true },
-    });
-    if (!user) {
-      throw new NotFoundException("User not found");
-    }
-
-    await this.wallet.deductCoins(userId, tier.cost, "VIP_PURCHASE", `vip:${level}`);
-
     const now = new Date();
-    const currentlyActive = user.vipLevel !== "NONE" && !!user.vipExpiresAt && user.vipExpiresAt > now;
-    const extendFrom = currentlyActive && RANK[user.vipLevel] === RANK[level] ? user.vipExpiresAt! : now;
-    const expiresAt = new Date(extendFrom.getTime() + tier.durationDays * 24 * 60 * 60 * 1000);
+    const result = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { vipLevel: true, vipExpiresAt: true },
+      });
+      if (!user) {
+        throw new NotFoundException("User not found");
+      }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { vipLevel: level, vipExpiresAt: expiresAt },
-      select: { vipLevel: true, vipExpiresAt: true },
+      const currentlyActive = user.vipLevel !== "NONE" && !!user.vipExpiresAt && user.vipExpiresAt > now;
+      if (currentlyActive && RANK[level] < RANK[user.vipLevel]) {
+        throw new BadRequestException(`You already have an active ${user.vipLevel} VIP membership`);
+      }
+
+      await this.wallet.deductCoins(userId, tier.cost, "VIP_PURCHASE", `vip:${level}`, tx);
+
+      const extendFrom = currentlyActive && RANK[user.vipLevel] === RANK[level] ? user.vipExpiresAt! : now;
+      const expiresAt = new Date(extendFrom.getTime() + tier.durationDays * 24 * 60 * 60 * 1000);
+
+      return tx.user.update({
+        where: { id: userId },
+        data: { vipLevel: level, vipExpiresAt: expiresAt },
+        select: { vipLevel: true, vipExpiresAt: true },
+      });
     });
 
     return {
-      level: updated.vipLevel,
-      expiresAt: updated.vipExpiresAt,
+      level: result.vipLevel,
+      expiresAt: result.vipExpiresAt,
       isActive: true,
       perks: tier.perks,
     };

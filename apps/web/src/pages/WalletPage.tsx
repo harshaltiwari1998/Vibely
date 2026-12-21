@@ -32,8 +32,17 @@ export function WalletPage() {
   const [loading, setLoading] = useState(false);
   const [activePaymentId, setActivePaymentId] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const accessToken = useAuthStore((s) => s.accessToken);
-  const wsUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:4000";
+  const wsUrl = ((import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:4000")
+    .replace(/\/+$/, "")
+    .replace(/\/api$/, "");
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, []);
 
   const load = async () => {
     setLoading(true);
@@ -88,27 +97,30 @@ export function WalletPage() {
     try {
       const { data } = await api.post("/payments/create", {
         packageId: pkg.id,
-        idempotencyKey: `pay_${Date.now()}`,
+        idempotencyKey: typeof crypto !== "undefined" && crypto.randomUUID ? `pay_${crypto.randomUUID()}` : `pay_${Date.now()}`,
       });
       setActivePaymentId(data.paymentId);
       setPaymentStatus("processing");
 
       if (data.redirectUrl) {
         window.location.href = data.redirectUrl;
-      } else if (data.qrCode) {
-        alert(`Scan QR code to pay: ${data.qrCode}`);
+        return;
       } else if (data.upiLink) {
         window.location.href = data.upiLink;
+      } else if (data.qrCode) {
+        alert(`Scan QR code to pay: ${data.qrCode}`);
       } else {
         alert("Payment initiated. Complete payment in your payment app.");
       }
 
+      if (pollRef.current) clearInterval(pollRef.current);
       const pollInterval = setInterval(async () => {
         try {
           const statusRes = await api.get(`/payments/${data.paymentId}/status`);
-          const status = statusRes.data.status;
+          const status = (statusRes.data?.data ?? statusRes.data)?.status;
           if (status === "SUCCEEDED" || status === "FAILED" || status === "REFUNDED") {
             clearInterval(pollInterval);
+            pollRef.current = null;
             setPaymentStatus(status === "SUCCEEDED" ? "success" : "failed");
             load();
             setTimeout(() => {
@@ -120,8 +132,12 @@ export function WalletPage() {
           // ignore polling errors
         }
       }, 3000);
+      pollRef.current = pollInterval;
 
-      setTimeout(() => clearInterval(pollInterval), 5 * 60 * 1000);
+      setTimeout(() => {
+        clearInterval(pollInterval);
+        if (pollRef.current === pollInterval) pollRef.current = null;
+      }, 5 * 60 * 1000);
     } catch {
       setPaymentStatus("failed");
       setTimeout(() => setPaymentStatus("idle"), 3000);

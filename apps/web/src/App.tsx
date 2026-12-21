@@ -6,6 +6,9 @@ import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { PrivacyPolicyPage } from "./pages/PrivacyPolicyPage";
+import { TermsPage } from "./pages/TermsPage";
+import { ChildSafetyPage } from "./pages/ChildSafetyPage";
+import { RefundPolicyPage } from "./pages/RefundPolicyPage";
 import { DeleteAccountPage } from "./pages/DeleteAccountPage";
 import { HomePage } from "./pages/HomePage";
 import { DiscoverPage } from "./pages/DiscoverPage";
@@ -64,6 +67,9 @@ export function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/child-safety" element={<ChildSafetyPage />} />
+        <Route path="/refund" element={<RefundPolicyPage />} />
         <Route path="/delete-account" element={<DeleteAccountPage />} />
 
         <Route path="/home" element={<Protected element={<HomePage />} />} />

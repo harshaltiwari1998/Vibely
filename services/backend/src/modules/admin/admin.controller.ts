@@ -54,6 +54,7 @@ export class AdminController {
     return this.admin.listReports({
       page: page ? parseInt(page, 10) : undefined,
       limit: limit ? parseInt(limit, 10) : undefined,
+      status,
     });
   }
 

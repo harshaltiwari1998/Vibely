@@ -10,20 +10,51 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
+/** A failed API call, carrying the server's own explanation instead of Retrofit's bare "HTTP 400". */
+class ApiException(message: String, val code: Int) : IOException(message)
+
 object ApiClient {
-    private const val BASE_URL = "https://vibely-backend-production-99a5.up.railway.app/api/"
+    private val BASE_URL: String = BuildConfig.API_BASE_URL.let {
+        if (it.endsWith("/")) it else "$it/"
+    }
 
     /** Base URL for Socket.IO connections (no trailing `/api`). */
     fun socketBaseUrl(): String = BASE_URL.removeSuffix("/api/")
 
     @Volatile
     private var retrofit: Retrofit? = null
+
+    /**
+     * The API reports errors as {"success":false,"message":...} with a 4xx/5xx status. Retrofit
+     * would surface those as HttpException("HTTP 400"), which screens then show to the user,
+     * so throw the server's message instead.
+     */
+    private val errorMessageInterceptor = Interceptor { chain ->
+        val response = chain.proceed(chain.request())
+        if (response.isSuccessful) return@Interceptor response
+        val code = response.code
+        val text = try { response.peekBody(64 * 1024).string() } catch (_: Exception) { "" }
+        val message = try {
+            when (val m = JSONObject(text).opt("message")) {
+                is JSONArray -> (0 until m.length()).joinToString(". ") { m.optString(it) }
+                is String -> m
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+        if (message.isNullOrBlank()) return@Interceptor response
+        response.close()
+        throw ApiException(message, code)
+    }
 
     enum class RefreshResult { REFRESHED, REJECTED, UNREACHABLE }
 
@@ -100,6 +131,7 @@ object ApiClient {
                     logging.level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE
 
                     val client = OkHttpClient.Builder()
+                        .addInterceptor(errorMessageInterceptor)
                         .addInterceptor(authInterceptor(tokenManager))
                         .authenticator(tokenAuthenticator(tokenManager))
                         .addInterceptor(logging)
