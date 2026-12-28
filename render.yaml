@@ -57,6 +57,8 @@ services:
       # ---- Payments (razorpay | stripe) ----
       - key: PAYMENT_PROVIDER
         value: razorpay
+      - key: HOST_BEAN_SHARE_PERCENT
+        value: "50"
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET

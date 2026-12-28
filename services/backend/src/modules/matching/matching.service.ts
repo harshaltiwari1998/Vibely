@@ -69,22 +69,19 @@ export class MatchingService {
       throw new BadRequestException("Too many match requests. Please wait.");
     }
 
-    const existingWaiting = await this.prisma.match.findFirst({
-      where: { userA: userId, status: "WAITING" },
+    const match = await this.prisma.$transaction(async (tx) => {
+      const existingWaiting = await tx.match.findFirst({
+        where: { userA: userId, status: "WAITING" },
+      });
+      if (existingWaiting) {
+        throw new BadRequestException("You already have a pending match request");
+      }
+      const created = await tx.match.create({
+        data: { userA: userId, status: "WAITING" },
+      });
+      await this.wallet.deductCoins(userId, RANDOM_MATCH_COST, "MATCH_COST", `match:${created.id}`, tx);
+      return created;
     });
-    if (existingWaiting) {
-      throw new BadRequestException("You already have a pending match request");
-    }
-
-    const { balance } = await this.wallet.getBalance(userId);
-    if (balance < RANDOM_MATCH_COST) {
-      throw new BadRequestException("Insufficient diamonds to request a match");
-    }
-
-    const match = await this.prisma.match.create({
-      data: { userA: userId, status: "WAITING" },
-    });
-    await this.wallet.deductCoins(userId, RANDOM_MATCH_COST, "MATCH_COST", match.id);
 
     const candidateIds = await this.findOnlineCandidates(user);
     if (candidateIds.length === 0) {
@@ -139,7 +136,20 @@ export class MatchingService {
     }
 
     const requesterId = match.userA;
-    const call = await this.calls.initiate(userId, requesterId);
+    let call;
+    try {
+      // Pass matchId so CallsService knows the flat match fee was already paid
+      // and does NOT double-bill the user per minute when the call ends.
+      call = await this.calls.initiate(userId, requesterId, matchId);
+    } catch (err) {
+      await this.prisma.match.update({
+        where: { id: matchId },
+        data: { userB: null, status: "CANCELLED", endedAt: new Date() },
+      });
+      await this.wallet.addCoins(requesterId, RANDOM_MATCH_COST, "REFUND", `match_refund:${matchId}`);
+      await this.closeBroadcast(matchId);
+      throw err;
+    }
 
     await this.prisma.match.update({
       where: { id: matchId },

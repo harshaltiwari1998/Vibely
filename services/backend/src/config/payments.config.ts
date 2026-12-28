@@ -6,6 +6,15 @@ import { registerAs } from "@nestjs/config";
  */
 export default registerAs("payments", () => ({
   provider: process.env.PAYMENT_PROVIDER || "razorpay",
+  /**
+   * Percentage of charged call coins credited to the host as withdrawable beans.
+   * Defaults to 50% so the platform keeps margin for store fees (15–30%),
+   * payment gateway fees (2–3%), hosting, and profit.
+   */
+  hostBeanSharePercent: (() => {
+    const raw = Number(process.env.HOST_BEAN_SHARE_PERCENT ?? "50");
+    return Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : 50;
+  })(),
   razorpay: {
     keyId: process.env.RAZORPAY_KEY_ID || "",
     keySecret: process.env.RAZORPAY_KEY_SECRET || "",

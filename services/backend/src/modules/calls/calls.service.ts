@@ -1,4 +1,5 @@
 import { forwardRef, Inject, Injectable, NotFoundException, BadRequestException, ForbiddenException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { RedisService } from "../../cache/redis.service";
 import { RealtimeGateway } from "../../realtime/realtime.gateway";
@@ -20,9 +21,10 @@ export class CallsService {
     private readonly levels: LevelsService,
     private readonly wallet: WalletService,
     @Inject(forwardRef(() => RealtimeGateway)) private readonly gateway: RealtimeGateway,
+    private readonly config: ConfigService,
   ) {}
 
-  async initiate(initiatorId: string, receiverId: string) {
+  async initiate(initiatorId: string, receiverId: string, matchId?: string) {
     if (initiatorId === receiverId) {
       throw new BadRequestException("Cannot call yourself");
     }
@@ -65,6 +67,7 @@ export class CallsService {
       data: {
         initiatorId,
         receiverId,
+        matchId: matchId ?? null,
         status: "RINGING",
         type: "VIDEO",
       },
@@ -186,10 +189,26 @@ export class CallsService {
       const chargeAmount = Math.min(nominalCost, callerWallet?.balance ?? 0);
       if (chargeAmount <= 0) return;
 
-      await this.wallet.deductCoins(callerId, chargeAmount, "CALL_CHARGE", `call:${callId}`, tx);
-      await this.wallet.addBeans(calleeId, chargeAmount, tx);
+      const rawShare = this.config.get<number>("payments.hostBeanSharePercent", 50);
+      const sharePercent = Number.isFinite(rawShare) ? Math.min(100, Math.max(0, rawShare)) : 50;
+      const hostBeans = Math.floor((chargeAmount * sharePercent) / 100);
+      const platformMargin = chargeAmount - hostBeans;
 
-      logger.info("Direct call billed", { callId, callerId, calleeId, chargeAmount, nominalCost });
+      await this.wallet.deductCoins(callerId, chargeAmount, "CALL_CHARGE", `call:${callId}`, tx);
+      if (hostBeans > 0) {
+        await this.wallet.addBeans(calleeId, hostBeans, tx);
+      }
+
+      logger.info("Direct call billed", {
+        callId,
+        callerId,
+        calleeId,
+        chargeAmount,
+        hostBeans,
+        platformMargin,
+        sharePercent,
+        nominalCost,
+      });
     });
   }
 

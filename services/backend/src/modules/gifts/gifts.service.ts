@@ -53,6 +53,11 @@ export class GiftsService {
       throw new ForbiddenException("Your account cannot send gifts right now");
     }
 
+    const receiver = await this.prisma.user.findUnique({ where: { id: receiverId }, select: { id: true, status: true } });
+    if (!receiver || receiver.status === "BANNED" || receiver.status === "SUSPENDED" || receiver.status === "DELETED") {
+      throw new NotFoundException("Recipient not found or unavailable");
+    }
+
     const gift = await this.prisma.gift.findUnique({
       where: { id: giftId },
     });

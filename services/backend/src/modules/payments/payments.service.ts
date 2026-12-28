@@ -434,6 +434,14 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         where: { OR: [{ providerRef: obj.id }, ...(obj.metadata?.paymentId ? [{ id: obj.metadata.paymentId }] : [])] },
       });
       if (!payment) return { received: true };
+      if (obj.amount_total !== undefined && obj.currency) {
+        const zeroDecimal = ["BIF","CLP","DJF","GNF","JPY","KMF","KRW","MGA","PYG","RWF","UGX","VND","VUV","XAF","XOF","XPF"].includes(obj.currency.toUpperCase());
+        const expectedTotal = zeroDecimal ? Math.round(payment.amount) : Math.round(payment.amount * 100);
+        if (Math.abs(obj.amount_total - expectedTotal) > 0 || obj.currency.toUpperCase() !== payment.currency.toUpperCase()) {
+          logger.error("Stripe webhook amount/currency mismatch", { paymentId: payment.id });
+          return { received: true };
+        }
+      }
       const { credited } = await this.markPaymentSucceededAndCredit(payment.id, obj.payment_intent || obj.id, rawBody.toString());
       if (credited) {
         this.gateway.server.to(payment.userId).emit(RealtimeEvent.PaymentSucceeded, {

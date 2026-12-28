@@ -121,7 +121,7 @@ describe("Monetization & security hardening", () => {
       const prisma = {
         call: { findUnique: jest.fn().mockResolvedValue({ id: "c1", initiatorId: "u1", receiverId: "u2", status: "ACTIVE", startedAt: new Date() }) },
       };
-      const calls = new CallsService(prisma as any, {} as any, {} as any, {} as any, {} as any);
+      const calls = new CallsService(prisma as any, {} as any, {} as any, {} as any, {} as any, mockConfig({}));
       await expect(calls.endCall("c1", "attacker")).rejects.toThrow(ForbiddenException);
     });
 
@@ -148,11 +148,52 @@ describe("Monetization & security hardening", () => {
         { awardXp } as any,
         { deductCoins } as any,
         { server: { to: () => ({ emit }) } } as any,
+        mockConfig({}),
       );
       await calls.endCall("c1", "u1");
       expect(awardXp).not.toHaveBeenCalled();
       expect(deductCoins).not.toHaveBeenCalled();
       expect(emit).not.toHaveBeenCalled();
+    });
+
+    it("applies HOST_BEAN_SHARE_PERCENT commission split when billing a direct call", async () => {
+      const deductCoins = jest.fn();
+      const addBeans = jest.fn();
+      const tx = {
+        wallet: { findUnique: jest.fn().mockResolvedValue({ userId: "caller", balance: 500 }) },
+      };
+      const prisma = {
+        call: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "c2",
+            initiatorId: "caller",
+            receiverId: "host",
+            matchId: null,
+            status: "ACTIVE",
+            startedAt: new Date(Date.now() - 60_000),
+          }),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "c2", status: "ENDED" }),
+        },
+        callParticipant: { updateMany: jest.fn() },
+        user: { findUnique: jest.fn().mockResolvedValue({ chatPricePerMinute: 100 }) },
+        $transaction: (fn: any) => fn(tx),
+      };
+      const emit = jest.fn();
+      const target = { to: () => target, emit };
+      const calls = new CallsService(
+        prisma as any,
+        {} as any,
+        { awardXp: jest.fn() } as any,
+        { deductCoins, addBeans } as any,
+        { server: { to: () => target } } as any,
+        mockConfig({ "payments.hostBeanSharePercent": 50 as any }),
+      );
+      await calls.endCall("c2", "caller");
+      expect(deductCoins).toHaveBeenCalledWith("caller", expect.any(Number), "CALL_CHARGE", "call:c2", tx);
+      const charged = deductCoins.mock.calls[0][1];
+      expect(addBeans).toHaveBeenCalledWith("host", Math.floor(charged * 0.5), tx);
+      expect(emit).toHaveBeenCalledTimes(1);
     });
   });
 
