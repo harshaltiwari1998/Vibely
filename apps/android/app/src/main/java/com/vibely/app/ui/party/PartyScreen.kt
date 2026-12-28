@@ -42,7 +42,12 @@ private val roomColors = listOf(Color(0xFF7A1E12), Color(0xFF2B1B08), Color(0xFF
 
 /** The room grid + "start a room" tile, used standalone or embedded in the Live feed's Party tab. */
 @Composable
-fun PartyRoomsContent(viewModel: PartyListViewModel, onOpenRoom: (String) -> Unit, modifier: Modifier = Modifier) {
+fun PartyRoomsContent(
+    viewModel: PartyListViewModel,
+    onOpenRoom: (String) -> Unit,
+    onOpenInvite: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val state by viewModel.rooms.collectAsState()
     val starting by viewModel.starting.collectAsState()
@@ -84,14 +89,38 @@ fun PartyRoomsContent(viewModel: PartyListViewModel, onOpenRoom: (String) -> Uni
                 Column(
                     modifier = Modifier
                         .aspectRatio(0.72f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFF5B3A0A), Color(0xFF1B1204))))
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFF7C4A03), Color(0xFF241604))))
                         .clickable(enabled = !starting) { showCreateDialog = true }
                         .padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(if (starting) "Starting..." else "+ Start a room", color = Color(0xFFD8A94A), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("🎙️", fontSize = 38.sp, modifier = Modifier.padding(top = 18.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (starting) "Starting…" else "+ Start a Room", color = Color(0xFFFCD34D), fontWeight = FontWeight.Black, fontSize = 14.sp)
+                        Text("Host voice chat", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
+            }
+            if (state is UiState.Success && (state as UiState.Success<List<PartyRoomResponse>>).data.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .aspectRatio(0.72f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Brush.verticalGradient(listOf(Color(0xFF6D28D9), Color(0xFF2E1065))))
+                            .clickable { onOpenInvite() }
+                            .padding(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("🎉", fontSize = 38.sp, modifier = Modifier.padding(top = 18.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Invite Friends", color = Color.White, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                            Text("Earn bonus 💎", color = Color(0xFFE9D5FF), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
                 }
             }
             if (state is UiState.Success) {

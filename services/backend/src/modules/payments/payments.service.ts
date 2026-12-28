@@ -20,16 +20,18 @@ import { RealtimeGateway } from "../../realtime/realtime.gateway";
 import { RealtimeEvent } from "@vibely/types";
 import { Prisma } from "@prisma/client";
 import { AutoModerationService } from "../auto-moderation/auto-moderation.service";
+import { ReferralsService } from "../referrals/referrals.service";
 import { GooglePlayApiError, GooglePlayClient } from "./google-play.client";
 
 const logger = new Logger("PaymentsService");
 
 const DEFAULT_PACKAGES = [
-  { name: "100 Coins", coins: 100, price: 99, currency: "INR" },
-  { name: "500 Coins", coins: 500, price: 499, currency: "INR" },
-  { name: "1000 Coins", coins: 1000, price: 899, currency: "INR" },
-  { name: "2500 Coins", coins: 2500, price: 1999, currency: "INR" },
-  { name: "5000 Coins", coins: 5000, price: 3499, currency: "INR" },
+  { name: "18,480 Diamonds", coins: 18480, price: 270, currency: "INR" },
+  { name: "38,640 Diamonds", coins: 38640, price: 540, currency: "INR" },
+  { name: "70,000 Diamonds", coins: 70000, price: 900, currency: "INR" },
+  { name: "193,200 Diamonds", coins: 193200, price: 2700, currency: "INR" },
+  { name: "386,400 Diamonds", coins: 386400, price: 5400, currency: "INR" },
+  { name: "616,000 Diamonds", coins: 616000, price: 9000, currency: "INR" },
 ];
 
 /** How often to retry unreported user choice billing purchases (Google requires reporting within 24h) and check for voided Play purchases. */
@@ -49,6 +51,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     private readonly configService: ConfigService,
     private readonly gateway: RealtimeGateway,
     private readonly autoModeration: AutoModerationService,
+    private readonly referrals: ReferralsService,
   ) {
     this.razorpay = new RazorpayProvider(this.configService);
     this.stripe = new StripeProvider(this.configService);
@@ -294,6 +297,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           coins: payment.coins,
         });
         await this.autoModeration.checkUserRisk(payment.userId);
+        await this.referrals.rewardRechargeCommission(payment.userId, payment.coins, payment.id).catch((e) => logger.warn(`Referral commission failed: ${e}`));
         await this.reportExternalTransaction(paymentId);
       }
     } else if (verification.status === "REFUNDED") {
@@ -387,6 +391,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           coins: existingPayment.coins,
         });
         await this.autoModeration.checkUserRisk(existingPayment.userId);
+        await this.referrals.rewardRechargeCommission(existingPayment.userId, existingPayment.coins, existingPayment.id).catch((e) => logger.warn(`Referral commission failed: ${e}`));
         await this.reportExternalTransaction(existingPayment.id);
       }
       logger.log("Razorpay webhook credited payment", { paymentId: existingPayment.id, credited });
@@ -451,6 +456,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           coins: payment.coins,
         });
         await this.autoModeration.checkUserRisk(payment.userId);
+        await this.referrals.rewardRechargeCommission(payment.userId, payment.coins, payment.id).catch((e) => logger.warn(`Referral commission failed: ${e}`));
       }
     } else if (event.type === "checkout.session.expired") {
       await this.prisma.payment.updateMany({
@@ -687,6 +693,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           coins: payment.coins,
         });
         await this.autoModeration.checkUserRisk(userId);
+        await this.referrals.rewardRechargeCommission(userId, payment.coins, payment.id).catch((e) => logger.warn(`Referral commission failed: ${e}`));
       }
     }
 

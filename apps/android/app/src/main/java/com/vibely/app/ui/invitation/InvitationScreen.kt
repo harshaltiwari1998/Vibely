@@ -57,10 +57,11 @@ fun InvitationScreen(viewModel: ReferralViewModel, onBack: () -> Unit = {}) {
                 val info = s.data
                 Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        RewardPanel("💎 ${info.referrerBonus}", "For every friend you invite", Color(0xFFFAF2FF), Modifier.weight(1f))
-                        RewardPanel("💎 ${info.refereeBonus}", "Your friend gets, too", Color(0xFFFFF7E5), Modifier.weight(1f))
+                        RewardPanel("${info.commissionRate}%", "Recharge commission\n(up to 8%)", Color(0xFFFAF2FF), Modifier.weight(1f))
+                        RewardPanel("💎 ${info.referrerBonus}", "Per verified friend\n(friend gets 💎 ${info.refereeBonus})", Color(0xFFFFF7E5), Modifier.weight(1f))
                     }
                     Text("${info.invitedCount} friends invited · 💎 ${info.totalEarned} earned", color = Color(0xFF625B63), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+                    Text("Friends' recharges: 💎 ${info.totalFriendRecharges}", color = Color(0xFF7C3AED), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                     Text("Your invitation code", color = Color(0xFF17121B), fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 24.dp))
                     Text(
                         if (copied) "COPIED" else info.code,
@@ -83,9 +84,25 @@ fun InvitationScreen(viewModel: ReferralViewModel, onBack: () -> Unit = {}) {
                     Text("New friends may enter your invitation code when they sign up to bind with you.", color = Color(0xFFAD73DD), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
                     if (rulesOpen) {
                         Column(modifier = Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFF8DD)).padding(16.dp)) {
-                            Text("Invite rewards", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            Text("Share your code with a friend before they sign up.", modifier = Modifier.padding(top = 6.dp))
-                            Text("They enter it on the sign-up screen. Once their account is created, you get 💎 ${info.referrerBonus} and they get 💎 ${info.refereeBonus} — instantly, once per friend.", lineHeight = 22.sp, modifier = Modifier.padding(top = 12.dp))
+                            Text("Recharge Commission Rules", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFF7A5B00))
+                            listOf(
+                                "< 60,500 💎" to "0%",
+                                "60,500 – 2,755,500 💎" to "3%",
+                                "2,755,500 – 11,005,500 💎" to "5%",
+                                "> 11,005,500 💎" to "8%",
+                            ).forEach { (range, rate) ->
+                                Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(range, fontSize = 12.sp, color = Color(0xFF7A5B00))
+                                    Text(rate, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9A7B1E))
+                                }
+                            }
+                            Text(
+                                "Share your code before friends sign up. After they verify their account, you earn 💎 ${info.referrerBonus} and they earn 💎 ${info.refereeBonus}, plus commission on their verified recharges.",
+                                fontSize = 12.sp,
+                                color = Color(0xFF6B5A28),
+                                lineHeight = 18.sp,
+                                modifier = Modifier.padding(top = 10.dp)
+                            )
                         }
                     }
                 }

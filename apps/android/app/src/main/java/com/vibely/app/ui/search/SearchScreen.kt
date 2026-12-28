@@ -34,7 +34,7 @@ import com.vibely.app.ui.viewmodel.SearchViewModel
 import com.vibely.app.ui.viewmodel.UiState
 
 @Composable
-fun SearchScreen(viewModel: SearchViewModel) {
+fun SearchScreen(viewModel: SearchViewModel, onOpenUser: (String) -> Unit = {}) {
     val query by viewModel.query.collectAsState()
     val filters by viewModel.filters.collectAsState()
     val state by viewModel.results.collectAsState()
@@ -64,7 +64,7 @@ fun SearchScreen(viewModel: SearchViewModel) {
                     Text("No one found.", color = Color(0xFF9CA3AF), modifier = Modifier.padding(top = 20.dp))
                 } else {
                     LazyColumn(modifier = Modifier.padding(top = 14.dp)) {
-                        items(s.data) { user -> SearchResultRow(user) }
+                        items(s.data) { user -> SearchResultRow(user, onClick = { onOpenUser(user.id) }) }
                     }
                 }
             }
@@ -88,8 +88,11 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SearchResultRow(user: SearchUserResponse) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SearchResultRow(user: SearchUserResponse, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(modifier = Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFFECDD3)), contentAlignment = Alignment.Center) {
             Text(user.username.firstOrNull()?.uppercase() ?: "?", fontWeight = FontWeight.Bold, color = Color(0xFFBE123C))
         }

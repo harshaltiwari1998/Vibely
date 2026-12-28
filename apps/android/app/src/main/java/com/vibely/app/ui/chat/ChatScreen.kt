@@ -26,8 +26,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.runtime.rememberCoroutineScope
 import com.vibely.app.data.remote.ApiService
+import com.vibely.app.data.remote.dto.CallInitiateRequest
 import com.vibely.app.ui.components.ReportBlockDialog
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,8 +65,11 @@ fun ChatScreen(
     api: ApiService? = null,
     onWalletChanged: () -> Unit = {},
     onBlocked: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
+    onStartCall: (callId: String, peerId: String, isInitiator: Boolean) -> Unit = { _, _, _ -> },
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     LaunchedEffect(userId) {
         viewModel.loadMessages(userId)
         viewModel.loadGifts()
@@ -90,9 +97,34 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Chat", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFF111827))
-                IconButton(onClick = { showSafetyDialog = true }) {
-                    Icon(imageVector = Icons.Filled.Flag, contentDescription = "Report or block", tint = Color(0xFF6B7280))
+                Text(
+                    "Chat ›",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color(0xFF111827),
+                    modifier = Modifier.clickable { onOpenProfile(userId) }.padding(horizontal = 4.dp, vertical = 6.dp)
+                )
+                Row {
+                    IconButton(onClick = {
+                        scope.launch {
+                            try {
+                                val resp = api.initiateCall(CallInitiateRequest(userId))
+                                val call = resp.data
+                                if (resp.success && call != null) {
+                                    onStartCall(call.id, userId, true)
+                                } else {
+                                    Toast.makeText(context, resp.message ?: "User is unavailable", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(context, e.message ?: "Could not start call", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }) {
+                        Icon(imageVector = Icons.Filled.Videocam, contentDescription = "Video call", tint = Color(0xFFFF1470))
+                    }
+                    IconButton(onClick = { showSafetyDialog = true }) {
+                        Icon(imageVector = Icons.Filled.Flag, contentDescription = "Report or block", tint = Color(0xFF6B7280))
+                    }
                 }
             }
         }

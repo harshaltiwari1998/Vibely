@@ -2,7 +2,8 @@ import { Injectable, NotFoundException, ConflictException, UnauthorizedException
 import { randomBytes } from "crypto";
 import * as bcrypt from "bcryptjs";
 import { PrismaService } from "../../database/prisma.service";
-import { createLogger } from "@vibely/shared";
+import { createLogger, ageFromDateOfBirth } from "@vibely/shared";
+import { levelFromXp } from "../levels/levels.service";
 import { UpdatePreferencesDto, UpdateProfileDto, UpdateAvatarDto, UpdateMeDto } from "./dto";
 import { Gender, Prisma } from "@prisma/client";
 
@@ -39,22 +40,43 @@ export class UsersService {
     return safe;
   }
 
-  async findPublic(id: string) {
+  async findPublic(id: string, viewerId?: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
       include: { profile: true },
     });
-    if (!user) throw new NotFoundException("User not found");
+    if (!user || user.status === "DELETED") throw new NotFoundException("User not found");
+
+    const [followerCount, followRow] = await Promise.all([
+      this.prisma.favorite.count({ where: { targetUserId: id } }),
+      viewerId && viewerId !== id
+        ? this.prisma.favorite.findUnique({
+            where: { ownerId_targetUserId: { ownerId: viewerId, targetUserId: id } },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const activeVip = user.vipLevel !== "NONE" && !!user.vipExpiresAt && user.vipExpiresAt > new Date()
+      ? user.vipLevel
+      : "NONE";
+
     return {
       id: user.id,
       username: user.username,
       gender: user.gender,
+      age: ageFromDateOfBirth(user.dateOfBirth),
       country: user.country,
       language: user.language,
       avatarUrl: user.avatarUrl,
       bio: user.profile?.bio,
       interests: user.profile?.interests ?? [],
       onlineStatus: user.profile?.onlineStatus,
+      level: levelFromXp(user.xp),
+      vipLevel: activeVip,
+      chatPricePerMinute: user.chatPricePerMinute,
+      followerCount,
+      isFollowing: Boolean(followRow),
     };
   }
 

@@ -3,7 +3,10 @@ package com.vibely.app.data.remote.dto
 data class LiveHostResponse(
     val id: String,
     val username: String,
-    val avatarUrl: String? = null
+    val avatarUrl: String? = null,
+    val level: Int = 1,
+    val language: String? = null,
+    val country: String? = null
 )
 
 data class LiveRoomResponse(

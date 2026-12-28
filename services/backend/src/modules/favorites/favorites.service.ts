@@ -15,8 +15,10 @@ export class FavoritesService {
     const target = await this.prisma.user.findUnique({ where: { id: targetUserId } });
     if (!target) throw new NotFoundException("User not found");
 
-    const fav = await this.prisma.favorite.create({
-      data: { ownerId, targetUserId },
+    const fav = await this.prisma.favorite.upsert({
+      where: { ownerId_targetUserId: { ownerId, targetUserId } },
+      update: {},
+      create: { ownerId, targetUserId },
       include: {
         targetUser: {
           select: {

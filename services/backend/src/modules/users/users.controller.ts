@@ -56,8 +56,8 @@ export class UsersController {
   }
 
   @Get(":id")
-  get(@Param("id") id: string) {
-    return this.users.findPublic(id);
+  get(@CurrentUser() user: { id: string }, @Param("id") id: string) {
+    return this.users.findPublic(id, user.id);
   }
 
   @Post("me/profile")

@@ -35,7 +35,7 @@ import com.vibely.app.ui.viewmodel.CallViewModel
 import com.vibely.app.ui.viewmodel.UiState
 
 @Composable
-fun HistoryScreen(viewModel: CallViewModel) {
+fun HistoryScreen(viewModel: CallViewModel, onOpenUser: (String) -> Unit = {}) {
     val state = viewModel.history.collectAsState().value
     val context = LocalContext.current
 
@@ -65,7 +65,13 @@ fun HistoryScreen(viewModel: CallViewModel) {
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(Color.White)
-                                .clickable { Toast.makeText(context, "${item.userId} · ${item.status.name} · ${item.durationSeconds}s", Toast.LENGTH_SHORT).show() }
+                                .clickable {
+                                    if (item.userId.isNotBlank()) {
+                                        onOpenUser(item.userId)
+                                    } else {
+                                        Toast.makeText(context, "${item.status.name} · ${item.durationSeconds}s", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                                 .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {

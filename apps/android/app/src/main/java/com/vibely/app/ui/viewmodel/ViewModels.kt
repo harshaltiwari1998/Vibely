@@ -609,15 +609,23 @@ class LiveFeedViewModel(private val api: ApiService) : ViewModel() {
     private val _rooms = MutableStateFlow<UiState<List<LiveRoomResponse>>>(UiState.Loading)
     val rooms: StateFlow<UiState<List<LiveRoomResponse>>> = _rooms.asStateFlow()
 
+    private val _country = MutableStateFlow<String?>(null)
+    val country: StateFlow<String?> = _country.asStateFlow()
+
     init { load() }
 
     fun retry() = load()
+
+    fun setCountry(country: String?) {
+        _country.value = country
+        load()
+    }
 
     private fun load() {
         viewModelScope.launch {
             _rooms.value = UiState.Loading
             try {
-                val resp = api.listLiveRooms()
+                val resp = api.listLiveRooms(_country.value)
                 if (resp.success && resp.data != null) {
                     _rooms.value = UiState.Success(resp.data)
                 } else {

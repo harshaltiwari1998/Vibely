@@ -4,7 +4,7 @@ import { AccessToken } from "livekit-server-sdk";
 import { PrismaService } from "../../database/prisma.service";
 import { createLogger } from "@vibely/shared";
 import { StartLiveDto } from "@vibely/types";
-import { LevelsService } from "../levels/levels.service";
+import { LevelsService, levelFromXp } from "../levels/levels.service";
 
 const logger = createLogger("LiveService");
 
@@ -72,11 +72,26 @@ export class LiveService {
   }
 
   async listActive(country?: string) {
-    return this.prisma.liveRoom.findMany({
+    const rooms = await this.prisma.liveRoom.findMany({
       where: { status: "LIVE", ...(country ? { country } : {}) },
       orderBy: { startedAt: "desc" },
-      include: { host: { select: { id: true, username: true, avatarUrl: true } } },
+      include: {
+        host: {
+          select: { id: true, username: true, avatarUrl: true, xp: true, language: true, country: true },
+        },
+      },
     });
+    return rooms.map((r) => ({
+      ...r,
+      host: {
+        id: r.host.id,
+        username: r.host.username,
+        avatarUrl: r.host.avatarUrl,
+        level: levelFromXp(r.host.xp),
+        language: r.host.language,
+        country: r.host.country,
+      },
+    }));
   }
 
   async getRoomForViewer(roomId: string, userId: string) {

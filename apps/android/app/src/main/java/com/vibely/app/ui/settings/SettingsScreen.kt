@@ -31,8 +31,11 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import com.vibely.app.BuildConfig
+import com.vibely.app.data.remote.ApiClient
 import com.vibely.app.data.remote.ApiService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.vibely.app.data.remote.ApiException
 
 const val PRIVACY_POLICY_URL = "https://vibely-app-alpha.vercel.app/privacy"
@@ -62,7 +65,9 @@ private fun clearCacheDir(dir: java.io.File): Long {
 @Composable
 fun SettingsScreen(api: ApiService, onLogout: () -> Unit, onOpenBlacklist: () -> Unit = {}) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var networkResult by remember { mutableStateOf("Tap to check") }
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF8FAFC)).verticalScroll(rememberScrollState())) {
         Text(
             text = "Settings",
@@ -74,6 +79,7 @@ fun SettingsScreen(api: ApiService, onLogout: () -> Unit, onOpenBlacklist: () ->
         )
         listOf(
             "Personal blacklist" to "",
+            "Network check" to networkResult,
             "Clear cache" to "",
             "Privacy policy" to "",
             "Terms of service" to "",
@@ -85,6 +91,26 @@ fun SettingsScreen(api: ApiService, onLogout: () -> Unit, onOpenBlacklist: () ->
                 modifier = Modifier.fillMaxWidth().clickable {
                     when (label) {
                         "Personal blacklist" -> onOpenBlacklist()
+                        "Network check" -> {
+                            networkResult = "Checking…"
+                            scope.launch {
+                                val status = withContext(Dispatchers.IO) {
+                                    val start = System.currentTimeMillis()
+                                    try {
+                                        val conn = java.net.URL("${BuildConfig.API_BASE_URL.trimEnd('/')}/health").openConnection() as java.net.HttpURLConnection
+                                        conn.connectTimeout = 5000
+                                        conn.readTimeout = 5000
+                                        val code = conn.responseCode
+                                        val ms = System.currentTimeMillis() - start
+                                        conn.disconnect()
+                                        if (code in 200..299) "OK · ${ms}ms" else "HTTP $code"
+                                    } catch (e: Exception) {
+                                        "Offline"
+                                    }
+                                }
+                                networkResult = status
+                            }
+                        }
                         "Privacy policy" -> openUrl(context, PRIVACY_POLICY_URL)
                         "Terms of service" -> openUrl(context, TERMS_URL)
                         "Child safety standards" -> openUrl(context, CHILD_SAFETY_URL)

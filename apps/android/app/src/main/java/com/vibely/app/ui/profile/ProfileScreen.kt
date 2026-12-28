@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Paid
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.TrendingUp
@@ -86,7 +87,9 @@ fun ProfileScreen(
     onOpenFamily: () -> Unit = {},
     onOpenMall: () -> Unit = {},
     onOpenChatPrice: () -> Unit = {},
-    onOpenLeaderboard: () -> Unit = {}
+    onOpenLeaderboard: () -> Unit = {},
+    onOpenEditProfile: () -> Unit = {},
+    onOpenWithdraw: () -> Unit = {}
 ) {
     val balanceState by walletViewModel.balance.collectAsState()
     val balanceText = (balanceState as? UiState.Success)?.data?.toString() ?: "…"
@@ -123,7 +126,10 @@ fun ProfileScreen(
     Column(modifier = Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(username ?: "…", fontWeight = FontWeight.Black, fontSize = 26.sp, color = Color(0xFF111827), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(username ?: "…", fontWeight = FontWeight.Black, fontSize = 26.sp, color = Color(0xFF111827), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color(0xFF6B7280), modifier = Modifier.size(22.dp).clickable { onOpenSettings() })
+                }
                 user?.let { Text("ID: ${it.id.take(8).uppercase()}", color = Color(0xFF6B7280), fontSize = 13.sp) }
                 Row(modifier = Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (genderAge.isNotEmpty()) {
@@ -136,7 +142,7 @@ fun ProfileScreen(
             }
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(84.dp).clip(CircleShape).background(Color(0xFFFFE3E9)).clickable { onOpenSettings() }
+                modifier = Modifier.size(84.dp).clip(CircleShape).background(Color(0xFFFFE3E9)).clickable { onOpenEditProfile() }
             ) {
                 val avatarUrl = user?.avatarUrl
                 if (!avatarUrl.isNullOrBlank()) {
@@ -153,7 +159,7 @@ fun ProfileScreen(
         }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ProfileActionCard("My Wallet", balanceText, "coins", Color(0xFFFF2E7E), Modifier.weight(1f).clickable { onOpenWallet() })
-            ProfileActionCard("My Income", beans?.toString() ?: "…", "beans", Color(0xFF3E6BF2), Modifier.weight(1f).clickable { onOpenWallet() })
+            ProfileActionCard("My Income", beans?.toString() ?: "…", "beans", Color(0xFF3E6BF2), Modifier.weight(1f).clickable { onOpenWithdraw() })
         }
         Box(modifier = Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF141215)).clickable { onOpenVip() }.padding(18.dp)) {
             Column { Text("Become VIP", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp); Text("VIP center", color = Color(0xFFB7B2BC), fontSize = 13.sp) }
@@ -169,7 +175,7 @@ fun ProfileScreen(
                                 when (item.route) {
                                     "tasks" -> onOpenTasks()
                                     "invitation" -> onOpenInvitation()
-                                    "settings" -> onOpenSettings()
+                                    "settings" -> onOpenEditProfile()
                                     "level" -> onOpenLevel()
                                     "badges" -> onOpenBadges()
                                     "family" -> onOpenFamily()

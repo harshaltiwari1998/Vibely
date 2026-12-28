@@ -155,5 +155,55 @@ data class ReferralInfoResponse(
     val invitedCount: Int,
     val totalEarned: Int,
     val referrerBonus: Int,
-    val refereeBonus: Int
+    val refereeBonus: Int,
+    val totalFriendRecharges: Int = 0,
+    val commissionRate: Int = 0
+)
+
+data class PublicProfileResponse(
+    val id: String,
+    val username: String,
+    val gender: String? = null,
+    val age: Int? = null,
+    val country: String? = null,
+    val language: String? = null,
+    val avatarUrl: String? = null,
+    val bio: String? = null,
+    val interests: List<String> = emptyList(),
+    val onlineStatus: String? = null,
+    val level: Int = 1,
+    val vipLevel: String = "NONE",
+    val chatPricePerMinute: Int = 0,
+    val followerCount: Int = 0,
+    val isFollowing: Boolean = false
+)
+
+data class WalletTransactionItem(
+    val id: String,
+    val type: String,
+    val amount: Int,
+    val balanceBefore: Int = 0,
+    val balanceAfter: Int = 0,
+    val reference: String? = null,
+    val createdAt: String
+)
+
+data class WalletTransactionsResponse(
+    val items: List<WalletTransactionItem> = emptyList(),
+    val total: Int = 0
+)
+
+data class UpdateProfileRequest(
+    val bio: String? = null,
+    val interests: List<String>? = null
+)
+
+data class UpdateMeRequest(
+    val country: String? = null,
+    val language: String? = null,
+    val gender: String? = null
+)
+
+data class UpdateAvatarRequest(
+    val avatarUrl: String
 )

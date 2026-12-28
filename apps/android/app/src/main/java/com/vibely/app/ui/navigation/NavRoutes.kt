@@ -37,4 +37,8 @@ sealed class Screen(val route: String) {
     data object Chat : Screen("chat/{userId}") {
         fun createRoute(userId: String) = "chat/$userId"
     }
+    data object EditProfile : Screen("profile/edit")
+    data object UserProfile : Screen("user/{userId}") {
+        fun createRoute(userId: String) = "user/$userId"
+    }
 }

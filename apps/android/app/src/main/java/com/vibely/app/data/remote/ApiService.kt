@@ -36,6 +36,11 @@ import com.vibely.app.data.remote.dto.MatchResponse
 import com.vibely.app.data.remote.dto.MatchStartRequest
 import com.vibely.app.data.remote.dto.BadgesResponse
 import com.vibely.app.data.remote.dto.NotificationsListResponse
+import com.vibely.app.data.remote.dto.PublicProfileResponse
+import com.vibely.app.data.remote.dto.UpdateAvatarRequest
+import com.vibely.app.data.remote.dto.UpdateMeRequest
+import com.vibely.app.data.remote.dto.UpdateProfileRequest
+import com.vibely.app.data.remote.dto.WalletTransactionsResponse
 import com.vibely.app.data.remote.dto.PartyRoomResponse
 import com.vibely.app.data.remote.dto.PartySeatActionResponse
 import com.vibely.app.data.remote.dto.PartySessionResponse
@@ -89,6 +94,24 @@ interface ApiService {
     @GET("favorites")
     suspend fun listFavorites(): ApiEnvelope<List<Any>>
 
+    @GET("users/{id}")
+    suspend fun getPublicUser(@Path("id") userId: String): ApiEnvelope<PublicProfileResponse>
+
+    @POST("favorites/{userId}")
+    suspend fun followUser(@Path("userId") userId: String): ApiEnvelope<Any>
+
+    @DELETE("favorites/{userId}")
+    suspend fun unfollowUser(@Path("userId") userId: String): ApiEnvelope<Any>
+
+    @POST("users/me/profile")
+    suspend fun updateMyProfile(@Body dto: UpdateProfileRequest): ApiEnvelope<Any>
+
+    @POST("users/me")
+    suspend fun updateMe(@Body dto: UpdateMeRequest): ApiEnvelope<Any>
+
+    @POST("users/me/avatar")
+    suspend fun updateAvatar(@Body dto: UpdateAvatarRequest): ApiEnvelope<Any>
+
     @POST("users/me/delete")
     suspend fun deleteAccount(@Body body: Map<String, String>): ApiEnvelope<Any>
 
@@ -122,6 +145,9 @@ interface ApiService {
 
     @GET("wallet")
     suspend fun getWallet(): ApiEnvelope<WalletResponse>
+
+    @GET("wallet/transactions")
+    suspend fun getWalletTransactions(): ApiEnvelope<WalletTransactionsResponse>
 
     @GET("payments/packages")
     suspend fun getCoinPackages(): ApiEnvelope<List<CoinPackageResponse>>
@@ -166,7 +192,7 @@ interface ApiService {
     suspend fun endLive(@Path("id") roomId: String): ApiEnvelope<Any>
 
     @GET("live")
-    suspend fun listLiveRooms(): ApiEnvelope<List<LiveRoomResponse>>
+    suspend fun listLiveRooms(@Query("country") country: String? = null): ApiEnvelope<List<LiveRoomResponse>>
 
     @GET("live/{id}/join")
     suspend fun joinLive(@Path("id") roomId: String): ApiEnvelope<LiveSessionResponse>

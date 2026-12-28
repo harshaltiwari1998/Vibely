@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, Param, Post, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { FavoritesService } from "./favorites.service";
@@ -11,6 +11,11 @@ export class FavoritesController {
   @Post(":userId")
   favorite(@CurrentUser() user: { id: string }, @Param("userId") targetUserId: string) {
     return this.favorites.favorite(user.id, targetUserId);
+  }
+
+  @Delete(":userId")
+  unfavorite(@CurrentUser() user: { id: string }, @Param("userId") targetUserId: string) {
+    return this.favorites.unfavorite(user.id, targetUserId);
   }
 
   @Get()

@@ -9,6 +9,14 @@ const logger = createLogger("ReferralsService");
 const REFERRER_BONUS = 100;
 const REFEREE_BONUS = 50;
 
+/** Tiered recharge commission matching the reference app's Event Rules. */
+export function commissionRateForTotalDiamonds(totalDiamonds: number): number {
+  if (totalDiamonds > 11_005_500) return 8;
+  if (totalDiamonds >= 2_755_500) return 5;
+  if (totalDiamonds >= 60_500) return 3;
+  return 0;
+}
+
 @Injectable()
 export class ReferralsService {
   constructor(
@@ -36,13 +44,23 @@ export class ReferralsService {
       await this.prisma.user.update({ where: { id: userId }, data: { referralCode: code } });
     }
 
-    const [invitedCount, earnedAgg] = await Promise.all([
+    const [invitedCount, earnedAgg, referredUsers] = await Promise.all([
       this.prisma.user.count({ where: { referredById: userId } }),
       this.prisma.coinTransaction.aggregate({
         where: { userId, type: "REFERRAL_BONUS" },
         _sum: { amount: true },
       }),
+      this.prisma.user.findMany({ where: { referredById: userId }, select: { id: true } }),
     ]);
+
+    const friendIds = referredUsers.map((u) => u.id);
+    const friendRechargesAgg = friendIds.length > 0
+      ? await this.prisma.payment.aggregate({
+          where: { userId: { in: friendIds }, status: "SUCCEEDED" },
+          _sum: { coins: true },
+        })
+      : { _sum: { coins: 0 } };
+    const totalFriendRecharges = friendRechargesAgg._sum.coins ?? 0;
 
     return {
       code,
@@ -50,6 +68,8 @@ export class ReferralsService {
       totalEarned: earnedAgg._sum.amount ?? 0,
       referrerBonus: REFERRER_BONUS,
       refereeBonus: REFEREE_BONUS,
+      totalFriendRecharges,
+      commissionRate: commissionRateForTotalDiamonds(totalFriendRecharges),
     };
   }
 
@@ -116,5 +136,53 @@ export class ReferralsService {
     });
     await Promise.all([this.levels.awardXp(user.referredById, 25), this.levels.awardXp(userId, 10)]);
     logger.info("Referral bonus rewarded", { referrerId: user.referredById, newUserId: userId });
+  }
+
+  /**
+   * Pays tiered recharge commission (3% / 5% / 8%) to the user's referrer
+   * after a verified recharge succeeds. Strictly idempotent per paymentId.
+   */
+  async rewardRechargeCommission(buyerUserId: string, coins: number, paymentId: string): Promise<void> {
+    if (coins <= 0) return;
+    const buyer = await this.prisma.user.findUnique({
+      where: { id: buyerUserId },
+      select: { referredById: true },
+    });
+    if (!buyer?.referredById) return;
+
+    const referrer = await this.prisma.user.findUnique({
+      where: { id: buyer.referredById },
+      select: { id: true, status: true },
+    });
+    if (!referrer || referrer.status !== "ACTIVE") return;
+
+    const refKey = `ref_comm:${paymentId}`;
+    const already = await this.prisma.coinTransaction.findFirst({
+      where: { userId: referrer.id, type: "REFERRAL_BONUS", reference: refKey },
+    });
+    if (already) return;
+
+    const referredUsers = await this.prisma.user.findMany({
+      where: { referredById: referrer.id },
+      select: { id: true },
+    });
+    const friendRecharges = await this.prisma.payment.aggregate({
+      where: { userId: { in: referredUsers.map((u) => u.id) }, status: "SUCCEEDED" },
+      _sum: { coins: true },
+    });
+    const rate = commissionRateForTotalDiamonds(friendRecharges._sum.coins ?? 0);
+    if (rate <= 0) return;
+
+    const bonus = Math.floor((coins * rate) / 100);
+    if (bonus <= 0) return;
+
+    await this.wallet.addCoins(referrer.id, bonus, "REFERRAL_BONUS", refKey);
+    logger.info("Tiered referral recharge commission awarded", {
+      referrerId: referrer.id,
+      buyerUserId,
+      paymentId,
+      rate,
+      bonus,
+    });
   }
 }
